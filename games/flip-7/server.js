@@ -1,11 +1,5 @@
 /**
  * FLIP 7 — Real-Time Multiplayer Server (3–6 Players)
- *
- * 94-Card Press-Your-Luck Deck:
- *   - 79 Number Cards: one 0, one 1, two 2s ... twelve 12s
- *   - 6 Modifiers: +2, +4, +6, +8, +10, ×2 (doubles numbers only)
- *   - 9 Actions: 3x Freeze, 3x Flip Three, 3x Second Chance
- * Target Score: 200 Points
  */
 
 const http = require('http');
@@ -22,15 +16,31 @@ const WINNING_SCORE = 200;
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 6;
 
-// ============================================================================
-// 1. 94-CARD DECK BUILDER
-// ============================================================================
+function sanitizePfp(pfp) {
+  if (!pfp || typeof pfp !== 'object') {
+    return { kind: 'emoji', value: '🎲', bg: '#E4EFE7' };
+  }
+  if (
+    pfp.kind === 'image' &&
+    typeof pfp.value === 'string' &&
+    pfp.value.startsWith('data:image/') &&
+    pfp.value.length <= 45000
+  ) {
+    return { kind: 'image', value: pfp.value, bg: '#E8E6DF' };
+  }
+  const val = typeof pfp.value === 'string' && pfp.value.trim()
+    ? pfp.value.trim().slice(0, 8)
+    : '🎲';
+  const bg = typeof pfp.bg === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(pfp.bg.trim())
+    ? pfp.bg.trim()
+    : '#E4EFE7';
+  return { kind: 'emoji', value: val, bg };
+}
 
 function createFullDeck() {
   const cards = [];
   let idCounter = 1;
 
-  // Number cards: one 0, one 1, two 2s ... twelve 12s (79 cards)
   cards.push({
     id: `c_${idCounter++}`,
     category: 'NUMBER',
@@ -51,7 +61,6 @@ function createFullDeck() {
     }
   }
 
-  // Score Modifier cards (6 cards): +2, +4, +6, +8, +10, x2
   const addMods = [2, 4, 6, 8, 10];
   for (const mod of addMods) {
     cards.push({
@@ -72,7 +81,6 @@ function createFullDeck() {
     sub: 'Doubles Number card sum'
   });
 
-  // Action cards (9 cards): 3x Freeze, 3x Flip Three, 3x Second Chance
   const actions = [
     { actionType: 'FREEZE', label: 'Freeze', sub: 'Target banks points & exits hand' },
     { actionType: 'FLIP_THREE', label: 'Flip Three', sub: 'Target flips 3 cards one by one' },
@@ -103,10 +111,6 @@ function shuffle(array) {
   return arr;
 }
 
-// ============================================================================
-// 2. SCORE CALCULATOR & HELPER FUNCTIONS
-// ============================================================================
-
 function calculatePlayerRoundScore(player) {
   if (player.status === 'BUSTED') return 0;
   const numSum = player.numbers.reduce((acc, c) => acc + c.value, 0);
@@ -116,7 +120,6 @@ function calculatePlayerRoundScore(player) {
     .reduce((acc, m) => acc + m.value, 0);
   const flip7Bonus = player.numbers.length >= 7 ? 15 : 0;
 
-  // Official rule: x2 only doubles Number cards, NOT + modifiers or Flip 7 bonus
   const multipliedNumbers = hasDouble ? numSum * 2 : numSum;
   return multipliedNumbers + addSum + flip7Bonus;
 }
@@ -129,11 +132,9 @@ function hasAnyTableauCards(player) {
   );
 }
 
-// ============================================================================
-// 3. FLIP 7 GAME ENGINE FACTORY
-// ============================================================================
+function createFlip7Room(opts = {}) {
+  const notifyHub = typeof opts.onStateChange === 'function' ? opts.onStateChange : () => {};
 
-function createFlip7Room() {
   const game = {
     stage: 'LOBBY', // 'LOBBY' | 'PLAYER_TURN' | 'AWAIT_TARGET' | 'ROUND_OVER' | 'GAME_OVER'
     roundNumber: 0,
@@ -141,15 +142,48 @@ function createFlip7Room() {
     turnIndex: 0,
     players: [],
     drawPile: [],
-    setAsidePile: [], // Face-down used cards from previous rounds
+    setAsidePile: [],
     executionStack: [],
-    pendingChoice: null, // { chooserId, actionType, card, validTargetIds, reason }
+    pendingChoice: null,
     lastAnnouncement: null,
     roundSummary: null
   };
 
   const wss = new WebSocketServer({ noServer: true });
   const clientsByToken = new Map();
+  let emptyRoomTimer = null;
+  const lobbyCleanupTimers = new Map();
+
+  function clearEmptyTimer() {
+    if (emptyRoomTimer) {
+      clearTimeout(emptyRoomTimer);
+      emptyRoomTimer = null;
+    }
+  }
+
+  function scheduleEmptyCheck() {
+    clearEmptyTimer();
+    const anyConnected = game.players.some(p => p.connected);
+    if (!anyConnected && game.players.length > 0) {
+      emptyRoomTimer = setTimeout(() => {
+        if (!game.players.some(p => p.connected)) {
+          game.stage = 'LOBBY';
+          game.roundNumber = 0;
+          game.dealerIndex = 0;
+          game.turnIndex = 0;
+          game.players = [];
+          game.drawPile = [];
+          game.setAsidePile = [];
+          game.executionStack = [];
+          game.pendingChoice = null;
+          game.lastAnnouncement = null;
+          game.roundSummary = null;
+          notifyHub();
+        }
+      }, 15000);
+      emptyRoomTimer.unref?.();
+    }
+  }
 
   function setAnnouncement(text) {
     game.lastAnnouncement = text;
@@ -179,6 +213,22 @@ function createFlip7Room() {
     if (player.secondChance) {
       game.setAsidePile.push(player.secondChance);
       player.secondChance = null;
+    }
+  }
+
+  function resetToLobby() {
+    game.stage = 'LOBBY';
+    game.roundNumber = 0;
+    game.executionStack = [];
+    game.pendingChoice = null;
+    for (const p of game.players) {
+      p.status = 'ACTIVE';
+      p.totalScore = 0;
+      p.roundScore = 0;
+      p.numbers = [];
+      p.modifiers = [];
+      p.resolvedActions = [];
+      p.secondChance = null;
     }
   }
 
@@ -212,12 +262,10 @@ function createFlip7Room() {
     if (game.roundNumber > 1) {
       game.dealerIndex = (game.dealerIndex + 1) % game.players.length;
     }
-    const dealer = game.players[game.dealerIndex];
     game.roundSummary = null;
     game.pendingChoice = null;
     game.executionStack = [];
 
-    // Build initial deal order: left of dealer clockwise, dealer last
     const dealOrder = [];
     for (let offset = 1; offset <= game.players.length; offset++) {
       const idx = (game.dealerIndex + offset) % game.players.length;
@@ -245,14 +293,12 @@ function createFlip7Room() {
 
       if (duplicate) {
         if (recipientPlayer.secondChance) {
-          // Use Second Chance shield!
           const usedShield = recipientPlayer.secondChance;
           recipientPlayer.secondChance = null;
           game.setAsidePile.push(usedShield, card);
           setAnnouncement(`${recipientPlayer.name} flipped duplicate [${card.label}], but discarded SECOND CHANCE to survive!`);
           return false;
         } else {
-          // BUST!
           recipientPlayer.numbers.push(card);
           recipientPlayer.status = 'BUSTED';
           recipientPlayer.roundScore = 0;
@@ -268,7 +314,6 @@ function createFlip7Room() {
         recipientPlayer.roundScore = calculatePlayerRoundScore(recipientPlayer);
         setAnnouncement(`${recipientPlayer.name} flipped [${card.label}] (${recipientPlayer.numbers.length}/7 unique numbers, ${recipientPlayer.roundScore} pts).`);
 
-        // Check for FLIP 7 (7 unique number cards)
         if (recipientPlayer.numbers.length >= 7) {
           setAnnouncement(`🎉 FLIP 7!! ${recipientPlayer.name} collected 7 unique numbers (+15 bonus) and ended the round!`);
           endRound(`FLIP 7 achieved by ${recipientPlayer.name}!`);
@@ -292,7 +337,6 @@ function createFlip7Room() {
           setAnnouncement(`${recipientPlayer.name} flipped [Second Chance] and holds it as a bust shield!`);
           return false;
         } else {
-          // Already holds Second Chance -> give to another active player without one
           const eligibleOthers = activePlayersInRound().filter(
             p => p.id !== recipientPlayer.id && !p.secondChance
           );
@@ -319,7 +363,6 @@ function createFlip7Room() {
         }
       }
 
-      // FREEZE or FLIP_THREE
       if (context.insideFlipThree && context.flipThreeTask) {
         context.flipThreeTask.queuedActions.push(card);
         setAnnouncement(`${recipientPlayer.name} flipped [${card.label}] during Flip Three! Queued until flips finish.`);
@@ -447,6 +490,7 @@ function createFlip7Room() {
       return;
     }
 
+    if (game.turnIndex >= game.players.length) game.turnIndex = 0;
     while (game.players[game.turnIndex].status !== 'ACTIVE') {
       game.turnIndex = (game.turnIndex + 1) % game.players.length;
     }
@@ -483,6 +527,7 @@ function createFlip7Room() {
       roundBreakdown.push({
         id: p.id,
         name: p.name,
+        pfp: p.pfp,
         status: p.status,
         roundScore: p.roundScore,
         totalScore: p.totalScore
@@ -651,8 +696,9 @@ function createFlip7Room() {
           id: p.id,
           seat: idx + 1,
           name: p.name,
+          pfp: p.pfp,
           connected: p.connected,
-          status: p.status, // 'ACTIVE' | 'STAYED' | 'BUSTED'
+          status: p.status,
           totalScore: p.totalScore,
           roundScore: calculatePlayerRoundScore(p),
           canStay: hasAnyTableauCards(p),
@@ -677,6 +723,156 @@ function createFlip7Room() {
         if (ws.readyState === 1) ws.send(payload);
       }
     }
+    notifyHub();
+  }
+
+  function removePlayerByIndex(idx, kickerName = 'Admin') {
+    if (idx < 0 || idx >= game.players.length) return false;
+    const removed = game.players[idx];
+    const tTimer = lobbyCleanupTimers.get(removed.token);
+    if (tTimer) {
+      clearTimeout(tTimer);
+      lobbyCleanupTimers.delete(removed.token);
+    }
+
+    const socks = clientsByToken.get(removed.token);
+    if (socks) {
+      clientsByToken.delete(removed.token);
+      const kickMsg = JSON.stringify({ type: 'KICKED', by: kickerName });
+      for (const s of socks) {
+        try {
+          if (s.readyState === 1) s.send(kickMsg);
+          s.close();
+        } catch {}
+      }
+    }
+
+    const prevTurnPlayerId = game.players[game.turnIndex]?.id || null;
+    const prevDealerId = game.players[game.dealerIndex]?.id || null;
+    const wasTheirTurn = prevTurnPlayerId === removed.id;
+
+    if (game.stage !== 'LOBBY') {
+      collectPlayerCardsToSetAside(removed);
+    }
+    game.players.splice(idx, 1);
+    setAnnouncement(`${removed.name} was removed from the table.`);
+
+    if (game.stage !== 'LOBBY' && game.players.length < MIN_PLAYERS) {
+      resetToLobby();
+      scheduleEmptyCheck();
+      broadcastState();
+      return true;
+    }
+
+    if (game.stage !== 'LOBBY') {
+      const newDealerIdx = game.players.findIndex(p => p.id === prevDealerId);
+      game.dealerIndex = newDealerIdx >= 0 ? newDealerIdx : 0;
+
+      if (!wasTheirTurn) {
+        const newTurnIdx = game.players.findIndex(p => p.id === prevTurnPlayerId);
+        game.turnIndex = newTurnIdx >= 0 ? newTurnIdx : 0;
+      } else {
+        game.turnIndex = idx >= game.players.length ? 0 : idx;
+      }
+
+      if (game.stage === 'AWAIT_TARGET' && game.pendingChoice) {
+        if (game.pendingChoice.chooserId === removed.id) {
+          if (game.pendingChoice.card) game.setAsidePile.push(game.pendingChoice.card);
+          const shouldAdv = Boolean(game.pendingChoice.advanceTurnAfter);
+          game.pendingChoice = null;
+          game.stage = 'PLAYER_TURN';
+          processExecutionStack();
+          if (shouldAdv && !wasTheirTurn && game.stage === 'PLAYER_TURN') {
+            advanceToNextActivePlayer();
+          }
+          scheduleEmptyCheck();
+          return true;
+        } else {
+          game.pendingChoice.validTargetIds = game.pendingChoice.validTargetIds.filter(id => id !== removed.id);
+          if (game.pendingChoice.validTargetIds.length === 0) {
+            if (game.pendingChoice.card) game.setAsidePile.push(game.pendingChoice.card);
+            game.pendingChoice = null;
+            game.stage = 'PLAYER_TURN';
+            processExecutionStack();
+            scheduleEmptyCheck();
+            return true;
+          }
+        }
+      } else if (game.stage === 'PLAYER_TURN') {
+        processExecutionStack();
+        scheduleEmptyCheck();
+        return true;
+      }
+    }
+
+    scheduleEmptyCheck();
+    broadcastState();
+    return true;
+  }
+
+  function kickByToken(targetToken, kickerName = 'Admin') {
+    const idx = game.players.findIndex(p => p.token === targetToken);
+    if (idx === -1) return false;
+    return removePlayerByIndex(idx, kickerName);
+  }
+
+  function syncProfile(token, name, pfp) {
+    const p = game.players.find(pl => pl.token === token);
+    if (!p) return false;
+    if (name && String(name).trim()) p.name = String(name).trim().slice(0, 20);
+    if (pfp) p.pfp = sanitizePfp(pfp);
+    broadcastState();
+    return true;
+  }
+
+  function leaveLobbyIfDisconnected(token) {
+    const idx = game.players.findIndex(p => p.token === token);
+    if (idx === -1) return false;
+    if (game.players[idx].connected) return false;
+    if (game.stage === 'LOBBY') {
+      game.players.splice(idx, 1);
+      broadcastState();
+      return true;
+    }
+    return false;
+  }
+
+  function getRoomSummary() {
+    const anyConnected = game.players.some(p => p.connected);
+    const activePlayers = anyConnected
+      ? game.players
+          .map((p, idx) => {
+            if (game.stage === 'LOBBY' && !p.connected) return null;
+            return {
+              token: p.token,
+              id: p.id,
+              seat: idx + 1,
+              name: p.name,
+              pfp: p.pfp,
+              connected: Boolean(p.connected)
+            };
+          })
+          .filter(Boolean)
+      : [];
+
+    const inMatch = anyConnected && game.stage !== 'LOBBY';
+    const statusLabel = !anyConnected || activePlayers.length === 0
+      ? 'Empty Room'
+      : (game.stage === 'LOBBY'
+          ? 'Waiting in Lobby'
+          : `In Match · Round ${game.roundNumber}`);
+
+    return {
+      gameId: 'flip-7',
+      title: 'Flip 7',
+      path: '/flip-7',
+      minPlayers: MIN_PLAYERS,
+      maxPlayers: MAX_PLAYERS,
+      stage: game.stage,
+      inMatch,
+      statusLabel,
+      players: activePlayers
+    };
   }
 
   wss.on('connection', (ws) => {
@@ -694,6 +890,12 @@ function createFlip7Room() {
         const token = String(msg.token || '').trim();
         if (!token) return;
         boundToken = token;
+        clearEmptyTimer();
+        const tTimer = lobbyCleanupTimers.get(token);
+        if (tTimer) {
+          clearTimeout(tTimer);
+          lobbyCleanupTimers.delete(token);
+        }
 
         if (!clientsByToken.has(token)) {
           clientsByToken.set(token, new Set());
@@ -706,6 +908,9 @@ function createFlip7Room() {
           if (msg.name && String(msg.name).trim()) {
             player.name = String(msg.name).trim().slice(0, 20);
           }
+          if (msg.pfp) {
+            player.pfp = sanitizePfp(msg.pfp);
+          }
         } else if (game.stage === 'LOBBY' && game.players.length < MAX_PLAYERS) {
           const seatNum = game.players.length + 1;
           const cleanName =
@@ -716,6 +921,7 @@ function createFlip7Room() {
             token,
             id: `p_${crypto.randomBytes(4).toString('hex')}`,
             name: cleanName,
+            pfp: sanitizePfp(msg.pfp),
             connected: true,
             status: 'ACTIVE',
             totalScore: 0,
@@ -738,12 +944,12 @@ function createFlip7Room() {
       if (!player) return;
 
       switch (msg.type) {
-        case 'SET_NAME': {
+        case 'SET_NAME':
+        case 'SET_PROFILE': {
           const newName = String(msg.name || '').trim().slice(0, 20);
-          if (newName) {
-            player.name = newName;
-            broadcastState();
-          }
+          if (newName) player.name = newName;
+          if (msg.pfp) player.pfp = sanitizePfp(msg.pfp);
+          broadcastState();
           break;
         }
 
@@ -752,16 +958,7 @@ function createFlip7Room() {
           if (!targetId || targetId === player.id) break;
           const idx = game.players.findIndex(p => p.id === targetId);
           if (idx !== -1) {
-            const removed = game.players.splice(idx, 1)[0];
-            setAnnouncement(`${removed.name} was removed from the table.`);
-            if (game.stage !== 'LOBBY' && game.players.length < MIN_PLAYERS) {
-              game.stage = 'LOBBY';
-              game.roundNumber = 0;
-            } else if (game.stage !== 'LOBBY') {
-              if (game.turnIndex >= game.players.length) game.turnIndex = 0;
-              processExecutionStack();
-            }
-            broadcastState();
+            removePlayerByIndex(idx, player.name);
           }
           break;
         }
@@ -777,8 +974,7 @@ function createFlip7Room() {
           if (game.players.length >= MIN_PLAYERS && game.players.length <= MAX_PLAYERS) {
             startNewMatch();
           } else {
-            game.stage = 'LOBBY';
-            game.roundNumber = 0;
+            resetToLobby();
             broadcastState();
           }
           break;
@@ -792,19 +988,7 @@ function createFlip7Room() {
         }
 
         case 'RETURN_LOBBY': {
-          game.stage = 'LOBBY';
-          game.roundNumber = 0;
-          game.executionStack = [];
-          game.pendingChoice = null;
-          for (const p of game.players) {
-            p.status = 'ACTIVE';
-            p.totalScore = 0;
-            p.roundScore = 0;
-            p.numbers = [];
-            p.modifiers = [];
-            p.resolvedActions = [];
-            p.secondChance = null;
-          }
+          resetToLobby();
           setAnnouncement('Returned to table lobby.');
           broadcastState();
           break;
@@ -833,9 +1017,20 @@ function createFlip7Room() {
       if (set) {
         set.delete(ws);
         if (set.size === 0) {
+          clientsByToken.delete(boundToken);
           const player = game.players.find(p => p.token === boundToken);
           if (player) {
             player.connected = false;
+            if (game.stage === 'LOBBY') {
+              const tok = boundToken;
+              const t = setTimeout(() => {
+                lobbyCleanupTimers.delete(tok);
+                leaveLobbyIfDisconnected(tok);
+              }, 20000);
+              t.unref?.();
+              lobbyCleanupTimers.set(tok, t);
+            }
+            scheduleEmptyCheck();
             broadcastState();
           }
         }
@@ -845,6 +1040,10 @@ function createFlip7Room() {
 
   return {
     wss,
+    getRoomSummary,
+    kickByToken,
+    syncProfile,
+    leaveLobbyIfDisconnected,
     serveHtml: (req, res) => {
       const acceptEncoding = (req && req.headers && req.headers['accept-encoding']) || '';
       if (acceptEncoding.includes('gzip')) {

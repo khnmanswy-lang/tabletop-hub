@@ -1,18 +1,6 @@
 /**
  * SLAVE CARD GAME (ไพ่สลาฟ) — Real-Time Multiplayer Server
  * Supports 3–6 Players.
- *
- * Rules:
- *  - Ranks: 3 < 4 < 5 < 6 < 7 < 8 < 9 < 10 < J < Q < K < A < 2 (3 lowest, 2 highest)
- *  - Suits: ♣ (c) < ♦ (d) < ♥ (h) < ♠ (s)
- *  - Round 1: Holder of 3♣ leads the first trick.
- *  - Plays: Single, Pair, Triple, Quad.
- *  - Cutting: Triple (ตอง) cuts Single (เดี่ยว); Quad (โฟร์) cuts Pair (คู่).
- *  - Hard Pass: Passing locks player out of current trick until board clears.
- *  - Roles: King, Queen, Citizen(s), Vice-Slave, Slave based on finish order.
- *  - Tribute: Slave gives highest card(s) to King; Vice-Slave gives highest to Queen.
- *  - ล้มเจ้า (King Overthrow): If anyone finishes 1st before King in Round 2+,
- *    they become the new King and the former King immediately falls to Slave!
  */
 
 const http = require('http');
@@ -27,16 +15,10 @@ const HTML_GZIP = zlib.gzipSync(Buffer.from(HTML_CLIENT, 'utf8'));
 
 const RANKS = ['3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A', '2'];
 const SUITS = ['c', 'd', 'h', 's'];
-const SUIT_NAMES = { c: '♣ Club', d: '♦ Diamond', h: '♥ Heart', s: '♠ Spade' };
-const RANK_NAMES = {
-  '3': '3', '4': '4', '5': '5', '6': '6', '7': '7', '8': '8', '9': '9',
-  'T': '10', 'J': 'J', 'Q': 'Q', 'K': 'K', 'A': 'A', '2': '2'
-};
 
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 6;
 
-// Role distribution by player count
 const ROLE_TEMPLATES = {
   3: ['KING', 'CITIZEN', 'SLAVE'],
   4: ['KING', 'QUEEN', 'VICE_SLAVE', 'SLAVE'],
@@ -50,6 +32,27 @@ const TRIBUTE_RULES = {
   5: { kingGet: 2, slaveGive: 2, queenGet: 1, viceGive: 1 },
   6: { kingGet: 2, slaveGive: 2, queenGet: 1, viceGive: 1 }
 };
+
+function sanitizePfp(pfp) {
+  if (!pfp || typeof pfp !== 'object') {
+    return { kind: 'emoji', value: '🃏', bg: '#F5ECD8' };
+  }
+  if (
+    pfp.kind === 'image' &&
+    typeof pfp.value === 'string' &&
+    pfp.value.startsWith('data:image/') &&
+    pfp.value.length <= 45000
+  ) {
+    return { kind: 'image', value: pfp.value, bg: '#E8E6DF' };
+  }
+  const val = typeof pfp.value === 'string' && pfp.value.trim()
+    ? pfp.value.trim().slice(0, 8)
+    : '🃏';
+  const bg = typeof pfp.bg === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(pfp.bg.trim())
+    ? pfp.bg.trim()
+    : '#F5ECD8';
+  return { kind: 'emoji', value: val, bg };
+}
 
 function getCardScore(card) {
   if (!card || card.length < 2) return -1;
@@ -130,36 +133,22 @@ function classifyCombination(cards) {
 function canBeat(newPlay, currentTrick) {
   if (!currentTrick) return true;
 
-  // Single trick
   if (currentTrick.type === 'SINGLE') {
-    if (newPlay.type === 'SINGLE') {
-      return newPlay.score > currentTrick.score;
-    }
-    // Triple cuts Single!
-    if (newPlay.type === 'TRIPLE') {
-      return true;
-    }
+    if (newPlay.type === 'SINGLE') return newPlay.score > currentTrick.score;
+    if (newPlay.type === 'TRIPLE') return true;
     return false;
   }
 
-  // Pair trick
   if (currentTrick.type === 'PAIR') {
-    if (newPlay.type === 'PAIR') {
-      return newPlay.score > currentTrick.score;
-    }
-    // Quad cuts Pair!
-    if (newPlay.type === 'QUAD') {
-      return true;
-    }
+    if (newPlay.type === 'PAIR') return newPlay.score > currentTrick.score;
+    if (newPlay.type === 'QUAD') return true;
     return false;
   }
 
-  // Triple trick
   if (currentTrick.type === 'TRIPLE') {
     return newPlay.type === 'TRIPLE' && newPlay.rankIdx > currentTrick.rankIdx;
   }
 
-  // Quad trick
   if (currentTrick.type === 'QUAD') {
     return newPlay.type === 'QUAD' && newPlay.rankIdx > currentTrick.rankIdx;
   }
@@ -167,23 +156,58 @@ function canBeat(newPlay, currentTrick) {
   return false;
 }
 
-function createSlaveRoom() {
+function createSlaveRoom(opts = {}) {
+  const notifyHub = typeof opts.onStateChange === 'function' ? opts.onStateChange : () => {};
+
   const game = {
     stage: 'LOBBY', // 'LOBBY' | 'TRIBUTE' | 'PLAYING' | 'ROUND_OVER'
     roundNumber: 0,
-    players: [], // { token, id, name, connected, hand, role, finishRank, isOverthrown }
+    players: [], // { token, id, name, pfp, connected, hand, role, finishRank, isOverthrown }
     turnIndex: 0,
     trickLeaderId: null,
-    currentTrick: null, // { type, cards, playedBy, playedByName, highestCard, score, rankIdx }
+    currentTrick: null,
     trickHistory: [],
     passedPlayerIds: [],
-    finishOrder: [], // [playerId1, playerId2, ...]
+    finishOrder: [],
     roundAnnouncement: null,
-    tributeState: null // { exchanges: [{ fromId, toId, cardCount, givenCards: [], returnCards: [] }] }
+    tributeState: null
   };
 
   const wss = new WebSocketServer({ noServer: true });
   const clientsByToken = new Map();
+  let emptyRoomTimer = null;
+  const lobbyCleanupTimers = new Map();
+
+  function clearEmptyTimer() {
+    if (emptyRoomTimer) {
+      clearTimeout(emptyRoomTimer);
+      emptyRoomTimer = null;
+    }
+  }
+
+  function scheduleEmptyCheck() {
+    clearEmptyTimer();
+    const anyConnected = game.players.some(p => p.connected);
+    if (!anyConnected && game.players.length > 0) {
+      emptyRoomTimer = setTimeout(() => {
+        if (!game.players.some(p => p.connected)) {
+          game.stage = 'LOBBY';
+          game.roundNumber = 0;
+          game.players = [];
+          game.turnIndex = 0;
+          game.trickLeaderId = null;
+          game.currentTrick = null;
+          game.trickHistory = [];
+          game.passedPlayerIds = [];
+          game.finishOrder = [];
+          game.roundAnnouncement = null;
+          game.tributeState = null;
+          notifyHub();
+        }
+      }, 15000);
+      emptyRoomTimer.unref?.();
+    }
+  }
 
   function sanitizeStateFor(viewerToken) {
     const viewer = game.players.find(p => p.token === viewerToken);
@@ -202,7 +226,7 @@ function createSlaveRoom() {
       tributeState: sanitizeTributeFor(viewerId),
       finishOrder: game.finishOrder.map(id => {
         const p = game.players.find(pl => pl.id === id);
-        return { id, name: p ? p.name : '', role: p ? p.role : '' };
+        return { id, name: p ? p.name : '', pfp: p ? p.pfp : null, role: p ? p.role : '' };
       }),
       players: game.players.map((p, idx) => {
         const isSelf = p.token === viewerToken;
@@ -210,6 +234,7 @@ function createSlaveRoom() {
           id: p.id,
           seat: idx + 1,
           name: p.name,
+          pfp: p.pfp,
           connected: p.connected,
           role: p.role,
           finishRank: p.finishRank,
@@ -239,7 +264,7 @@ function createSlaveRoom() {
           cardCount: ex.cardCount,
           givenCards: isParticipant ? ex.givenCards : ex.givenCards.map(() => '??'),
           returnCards: isParticipant ? ex.returnCards : ex.returnCards.map(() => '??'),
-          status: ex.status // 'WAITING_RETURN' | 'CONFIRMED'
+          status: ex.status
         };
       })
     };
@@ -254,6 +279,23 @@ function createSlaveRoom() {
       for (const ws of sockets) {
         if (ws.readyState === 1) ws.send(payload);
       }
+    }
+    notifyHub();
+  }
+
+  function resetToLobby() {
+    game.stage = 'LOBBY';
+    game.roundNumber = 0;
+    game.currentTrick = null;
+    game.trickHistory = [];
+    game.passedPlayerIds = [];
+    game.finishOrder = [];
+    game.tributeState = null;
+    for (const p of game.players) {
+      p.hand = [];
+      p.role = null;
+      p.finishRank = null;
+      p.isOverthrown = false;
     }
   }
 
@@ -277,7 +319,6 @@ function createSlaveRoom() {
     game.roundAnnouncement = null;
     game.tributeState = null;
 
-    // Build and deal complete 52-card deck
     const deck = [];
     for (const r of RANKS) {
       for (const s of SUITS) {
@@ -302,7 +343,6 @@ function createSlaveRoom() {
       game.players[i].isOverthrown = false;
     }
 
-    // Round 1: No tribute. Player with 3♣ leads.
     if (game.roundNumber === 1) {
       const leaderIdx = game.players.findIndex(p => p.hand.includes('3c'));
       game.turnIndex = leaderIdx >= 0 ? leaderIdx : 0;
@@ -313,7 +353,6 @@ function createSlaveRoom() {
       return;
     }
 
-    // Round 2+: Setup Tribute Phase
     setupTributePhase();
   }
 
@@ -332,13 +371,10 @@ function createSlaveRoom() {
 
     const exchanges = [];
 
-    // Slave gives highest cards to King
     if (king && slave && rules.kingGet > 0) {
-      // Sort slave's hand descending to take the absolute highest cards
       const sortedDesc = [...slave.hand].sort((a, b) => getCardScore(b) - getCardScore(a));
       const given = sortedDesc.slice(0, rules.kingGet);
 
-      // Move given cards from Slave to King right now
       slave.hand = slave.hand.filter(c => !given.includes(c));
       king.hand = sortCards([...king.hand, ...given]);
 
@@ -357,7 +393,6 @@ function createSlaveRoom() {
       });
     }
 
-    // Vice-Slave gives highest card to Queen
     if (queen && vice && rules.queenGet > 0) {
       const sortedDesc = [...vice.hand].sort((a, b) => getCardScore(b) - getCardScore(a));
       const given = sortedDesc.slice(0, rules.queenGet);
@@ -401,11 +436,9 @@ function createSlaveRoom() {
 
     if (!Array.isArray(returnCardList) || returnCardList.length !== ex.cardCount) return;
 
-    // Check player holds all return cards
     const hasAll = returnCardList.every(c => player.hand.includes(c));
     if (!hasAll) return;
 
-    // Transfer return cards from King/Queen back to Slave/Vice
     const targetPlayer = game.players.find(p => p.id === ex.fromId);
     if (!targetPlayer) return;
 
@@ -428,7 +461,6 @@ function createSlaveRoom() {
     game.currentTrick = null;
     game.passedPlayerIds = [];
 
-    // In Round 2+, the Slave opens the round!
     const slaveIdx = game.players.findIndex(p => p.role === 'SLAVE');
     game.turnIndex = slaveIdx >= 0 ? slaveIdx : 0;
     game.trickLeaderId = game.players[game.turnIndex].id;
@@ -438,11 +470,14 @@ function createSlaveRoom() {
 
   function advanceTurn() {
     const total = game.players.length;
-    // Check if trick should clear:
-    // If all remaining active players (with cards) have passed, except the player who played the trick
+    if (total === 0) return;
     const activeUnfinished = game.players.filter(p => p.hand.length > 0);
 
     if (activeUnfinished.length <= 1) {
+      if (activeUnfinished.length === 1 && !game.finishOrder.includes(activeUnfinished[0].id)) {
+        game.finishOrder.push(activeUnfinished[0].id);
+        activeUnfinished[0].finishRank = game.finishOrder.length;
+      }
       endRound();
       return;
     }
@@ -450,9 +485,7 @@ function createSlaveRoom() {
     if (game.currentTrick) {
       const activeNonPassed = activeUnfinished.filter(p => !game.passedPlayerIds.includes(p.id));
 
-      // If everyone active passed, or only 1 person remains and it's the trick winner
       if (activeNonPassed.length === 0 || (activeNonPassed.length === 1 && activeNonPassed[0].id === game.currentTrick.playedBy)) {
-        // Clear trick!
         const winner = game.players.find(p => p.id === game.currentTrick.playedBy);
         const winnerName = winner ? winner.name : 'Everyone passed';
 
@@ -460,7 +493,6 @@ function createSlaveRoom() {
         game.currentTrick = null;
         game.passedPlayerIds = [];
 
-        // If winner still has cards, winner leads
         if (winner && winner.hand.length > 0) {
           game.turnIndex = game.players.findIndex(p => p.id === winner.id);
           game.trickLeaderId = winner.id;
@@ -468,7 +500,6 @@ function createSlaveRoom() {
           return;
         }
 
-        // If winner finished hand on that play, turn passes to next active unfinished player
         let nextIdx = (game.turnIndex + 1) % total;
         while (game.players[nextIdx].hand.length === 0) {
           nextIdx = (nextIdx + 1) % total;
@@ -480,7 +511,6 @@ function createSlaveRoom() {
       }
     }
 
-    // Normal turn advance: find next player who has cards and hasn't passed
     let nextIdx = (game.turnIndex + 1) % total;
     let loopGuard = 0;
     while (loopGuard < total) {
@@ -494,7 +524,6 @@ function createSlaveRoom() {
       loopGuard++;
     }
 
-    // If no one can play, clear trick
     game.currentTrick = null;
     game.passedPlayerIds = [];
     nextIdx = (game.turnIndex + 1) % total;
@@ -513,11 +542,9 @@ function createSlaveRoom() {
 
     if (!Array.isArray(cardList) || cardList.length === 0) return;
 
-    // Check player holds all cards
     const hasAll = cardList.every(c => player.hand.includes(c));
     if (!hasAll) return;
 
-    // Rule: First trick of Round 1 MUST include 3♣
     if (game.roundNumber === 1 && game.trickHistory.length === 0 && !game.currentTrick) {
       if (!cardList.includes('3c')) return;
     }
@@ -525,10 +552,8 @@ function createSlaveRoom() {
     const comb = classifyCombination(cardList);
     if (!comb) return;
 
-    // Check can beat current trick
     if (!canBeat(comb, game.currentTrick)) return;
 
-    // Execute play
     player.hand = player.hand.filter(c => !cardList.includes(c));
 
     const isCutTriple = game.currentTrick && game.currentTrick.type === 'SINGLE' && comb.type === 'TRIPLE';
@@ -556,18 +581,15 @@ function createSlaveRoom() {
     };
     game.trickHistory.push(game.currentTrick);
 
-    // Check if player finished hand
     if (player.hand.length === 0) {
       game.finishOrder.push(player.id);
       const finishRank = game.finishOrder.length;
       player.finishRank = finishRank;
 
-      // Check ล้มเจ้า (King Overthrow rule)
       if (game.roundNumber >= 2) {
         const formerKing = game.players.find(p => p.role === 'KING');
         if (finishRank === 1) {
           if (formerKing && formerKing.id !== player.id) {
-            // Revolution! Former king overthrown to Slave!
             formerKing.isOverthrown = true;
             actionDesc += ` | 👑 ล้มเจ้าสำเร็จ! ${player.name} เข้าที่ 1 ยึดตำแหน่ง King ส่วนอดีต King (${formerKing.name}) ร่วงสู่ Slave ทันที!`;
           } else {
@@ -581,7 +603,6 @@ function createSlaveRoom() {
 
     game.roundAnnouncement = actionDesc;
 
-    // Check if round should end (only 1 player with cards left)
     const remaining = game.players.filter(p => p.hand.length > 0);
     if (remaining.length <= 1) {
       if (remaining.length === 1) {
@@ -599,7 +620,7 @@ function createSlaveRoom() {
     if (game.stage !== 'PLAYING') return;
     if (game.players[game.turnIndex]?.id !== player.id) return;
     if (player.hand.length === 0) return;
-    if (!game.currentTrick) return; // Cannot pass when leading
+    if (!game.currentTrick) return;
 
     if (!game.passedPlayerIds.includes(player.id)) {
       game.passedPlayerIds.push(player.id);
@@ -611,19 +632,15 @@ function createSlaveRoom() {
   function endRound() {
     game.stage = 'ROUND_OVER';
 
-    // Assign roles for next round based on finish order & overthrow rules
     const pCount = game.players.length;
-    const template = ROLE_TEMPLATES[pCount];
+    const template = ROLE_TEMPLATES[pCount] || [];
 
     const formerKing = game.players.find(p => p.isOverthrown);
-    if (formerKing) {
-      // Former king is forced to SLAVE
+    if (formerKing && template.length >= 3) {
       formerKing.role = 'SLAVE';
-      // Winner is KING
       const winner = game.players.find(p => p.id === game.finishOrder[0]);
       if (winner) winner.role = 'KING';
 
-      // Remaining players fill intermediate roles (Queen, Citizens, Vice-Slave)
       const others = game.finishOrder
         .slice(1)
         .filter(id => id !== formerKing.id)
@@ -636,7 +653,6 @@ function createSlaveRoom() {
         }
       });
     } else {
-      // Normal assignment: 1st=King, 2nd=Queen, ..., Last=Slave
       game.finishOrder.forEach((id, idx) => {
         const p = game.players.find(pl => pl.id === id);
         if (p && template[idx]) {
@@ -645,10 +661,150 @@ function createSlaveRoom() {
       });
     }
 
-    // Role summary
     const roleLines = game.players.map(p => `${p.name}: ${p.role} (อันดับ ${p.finishRank || 'ร่วงสลาฟ'})`).join(', ');
     game.roundAnnouncement = `จบการแข่งขันรอบที่ ${game.roundNumber}! ตำแหน่งรอบถัดไป: ${roleLines}`;
     broadcastState();
+  }
+
+  function removePlayerByIndex(idx, kickerName = 'Admin') {
+    if (idx < 0 || idx >= game.players.length) return false;
+    const removed = game.players[idx];
+    const tTimer = lobbyCleanupTimers.get(removed.token);
+    if (tTimer) {
+      clearTimeout(tTimer);
+      lobbyCleanupTimers.delete(removed.token);
+    }
+
+    const socks = clientsByToken.get(removed.token);
+    if (socks) {
+      clientsByToken.delete(removed.token);
+      const kickMsg = JSON.stringify({ type: 'KICKED', by: kickerName });
+      for (const s of socks) {
+        try {
+          if (s.readyState === 1) s.send(kickMsg);
+          s.close();
+        } catch {}
+      }
+    }
+
+    const prevTurnPlayerId = game.players[game.turnIndex]?.id || null;
+    const wasTheirTurn = prevTurnPlayerId === removed.id;
+
+    game.players.splice(idx, 1);
+    game.passedPlayerIds = game.passedPlayerIds.filter(id => id !== removed.id);
+    game.finishOrder = game.finishOrder.filter(id => id !== removed.id);
+
+    if (game.stage !== 'LOBBY' && game.players.length < MIN_PLAYERS) {
+      resetToLobby();
+      game.roundAnnouncement = `${removed.name} ออกจากโต๊ะ — ผู้เล่นไม่ครบ 3 คน กลับสู่ห้องพัก`;
+      scheduleEmptyCheck();
+      broadcastState();
+      return true;
+    }
+
+    if (game.stage === 'TRIBUTE' && game.tributeState) {
+      game.tributeState.exchanges = game.tributeState.exchanges.filter(
+        ex => ex.fromId !== removed.id && ex.toId !== removed.id
+      );
+      game.tributeState.pending = game.tributeState.exchanges.filter(
+        ex => ex.status === 'WAITING_RETURN'
+      ).length;
+      if (game.tributeState.pending <= 0) {
+        beginPlayingRound();
+        scheduleEmptyCheck();
+        return true;
+      }
+    } else if (game.stage === 'PLAYING') {
+      if (game.roundNumber === 1 && game.trickHistory.length === 0 && !game.currentTrick) {
+        if (!game.players.some(p => p.hand.includes('3c'))) {
+          game.trickHistory.push({ type: 'OPEN_BYPASS' });
+        }
+      }
+      if (wasTheirTurn) {
+        game.turnIndex = (idx - 1 + game.players.length) % game.players.length;
+        advanceTurn();
+        scheduleEmptyCheck();
+        return true;
+      } else {
+        const newTurnIdx = game.players.findIndex(p => p.id === prevTurnPlayerId);
+        game.turnIndex = newTurnIdx >= 0 ? newTurnIdx : 0;
+        const activeUnfinished = game.players.filter(p => p.hand.length > 0);
+        if (activeUnfinished.length <= 1) {
+          advanceTurn();
+          scheduleEmptyCheck();
+          return true;
+        }
+      }
+    }
+
+    scheduleEmptyCheck();
+    broadcastState();
+    return true;
+  }
+
+  function kickByToken(targetToken, kickerName = 'Admin') {
+    const idx = game.players.findIndex(p => p.token === targetToken);
+    if (idx === -1) return false;
+    return removePlayerByIndex(idx, kickerName);
+  }
+
+  function syncProfile(token, name, pfp) {
+    const p = game.players.find(pl => pl.token === token);
+    if (!p) return false;
+    if (name && String(name).trim()) p.name = String(name).trim().slice(0, 22);
+    if (pfp) p.pfp = sanitizePfp(pfp);
+    broadcastState();
+    return true;
+  }
+
+  function leaveLobbyIfDisconnected(token) {
+    const idx = game.players.findIndex(p => p.token === token);
+    if (idx === -1) return false;
+    if (game.players[idx].connected) return false;
+    if (game.stage === 'LOBBY') {
+      game.players.splice(idx, 1);
+      broadcastState();
+      return true;
+    }
+    return false;
+  }
+
+  function getRoomSummary() {
+    const anyConnected = game.players.some(p => p.connected);
+    const activePlayers = anyConnected
+      ? game.players
+          .map((p, idx) => {
+            if (game.stage === 'LOBBY' && !p.connected) return null;
+            return {
+              token: p.token,
+              id: p.id,
+              seat: idx + 1,
+              name: p.name,
+              pfp: p.pfp,
+              connected: Boolean(p.connected)
+            };
+          })
+          .filter(Boolean)
+      : [];
+
+    const inMatch = anyConnected && game.stage !== 'LOBBY';
+    const statusLabel = !anyConnected || activePlayers.length === 0
+      ? 'Empty Room'
+      : (game.stage === 'LOBBY'
+          ? 'Waiting in Lobby'
+          : `In Match · Round ${game.roundNumber}`);
+
+    return {
+      gameId: 'slave-card-game',
+      title: 'ไพ่สลาฟ (Slave)',
+      path: '/slave',
+      minPlayers: MIN_PLAYERS,
+      maxPlayers: MAX_PLAYERS,
+      stage: game.stage,
+      inMatch,
+      statusLabel,
+      players: activePlayers
+    };
   }
 
   wss.on('connection', (ws) => {
@@ -666,6 +822,12 @@ function createSlaveRoom() {
         const token = String(msg.token || '').trim();
         if (!token) return;
         boundToken = token;
+        clearEmptyTimer();
+        const tTimer = lobbyCleanupTimers.get(token);
+        if (tTimer) {
+          clearTimeout(tTimer);
+          lobbyCleanupTimers.delete(token);
+        }
 
         if (!clientsByToken.has(token)) {
           clientsByToken.set(token, new Set());
@@ -678,6 +840,9 @@ function createSlaveRoom() {
           if (msg.name && String(msg.name).trim()) {
             player.name = String(msg.name).trim().slice(0, 22);
           }
+          if (msg.pfp) {
+            player.pfp = sanitizePfp(msg.pfp);
+          }
         } else if (game.stage === 'LOBBY' && game.players.length < MAX_PLAYERS) {
           const seatNum = game.players.length + 1;
           const cleanName = (msg.name && String(msg.name).trim())
@@ -687,6 +852,7 @@ function createSlaveRoom() {
             token,
             id: `p_${crypto.randomBytes(4).toString('hex')}`,
             name: cleanName,
+            pfp: sanitizePfp(msg.pfp),
             connected: true,
             hand: [],
             role: null,
@@ -705,12 +871,12 @@ function createSlaveRoom() {
       if (!player) return;
 
       switch (msg.type) {
-        case 'SET_NAME': {
+        case 'SET_NAME':
+        case 'SET_PROFILE': {
           const newName = String(msg.name || '').trim().slice(0, 22);
-          if (newName) {
-            player.name = newName;
-            broadcastState();
-          }
+          if (newName) player.name = newName;
+          if (msg.pfp) player.pfp = sanitizePfp(msg.pfp);
+          broadcastState();
           break;
         }
 
@@ -719,17 +885,7 @@ function createSlaveRoom() {
           if (!targetId || targetId === player.id) break;
           const idx = game.players.findIndex(p => p.id === targetId);
           if (idx !== -1) {
-            game.players.splice(idx, 1);
-            if (game.stage !== 'LOBBY' && game.players.length < MIN_PLAYERS) {
-              game.stage = 'LOBBY';
-              game.roundNumber = 0;
-            } else if (game.stage === 'TRIBUTE') {
-              setupTributePhase();
-            } else if (game.stage === 'PLAYING') {
-              if (game.turnIndex >= game.players.length) game.turnIndex = 0;
-              advanceTurn();
-            }
-            broadcastState();
+            removePlayerByIndex(idx, player.name);
           }
           break;
         }
@@ -749,16 +905,7 @@ function createSlaveRoom() {
         }
 
         case 'RETURN_LOBBY': {
-          game.stage = 'LOBBY';
-          game.roundNumber = 0;
-          game.currentTrick = null;
-          game.finishOrder = [];
-          for (const p of game.players) {
-            p.hand = [];
-            p.role = null;
-            p.finishRank = null;
-            p.isOverthrown = false;
-          }
+          resetToLobby();
           broadcastState();
           break;
         }
@@ -786,9 +933,20 @@ function createSlaveRoom() {
       if (set) {
         set.delete(ws);
         if (set.size === 0) {
+          clientsByToken.delete(boundToken);
           const player = game.players.find(p => p.token === boundToken);
           if (player) {
             player.connected = false;
+            if (game.stage === 'LOBBY') {
+              const tok = boundToken;
+              const t = setTimeout(() => {
+                lobbyCleanupTimers.delete(tok);
+                leaveLobbyIfDisconnected(tok);
+              }, 20000);
+              t.unref?.();
+              lobbyCleanupTimers.set(tok, t);
+            }
+            scheduleEmptyCheck();
             broadcastState();
           }
         }
@@ -798,6 +956,10 @@ function createSlaveRoom() {
 
   return {
     wss,
+    getRoomSummary,
+    kickByToken,
+    syncProfile,
+    leaveLobbyIfDisconnected,
     serveHtml: (req, res) => {
       const acceptEncoding = (req && req.headers && req.headers['accept-encoding']) || '';
       if (acceptEncoding.includes('gzip')) {
@@ -811,7 +973,6 @@ function createSlaveRoom() {
   };
 }
 
-// Standalone runner
 if (require.main === module) {
   const PORT = process.env.PORT || 3000;
   const room = createSlaveRoom();

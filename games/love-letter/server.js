@@ -17,8 +17,6 @@ const CARD_DEFS = [
   { value: 0, name: 'Spy', count: 2, short: 'Gain favor if no one else plays/discards a Spy.' }
 ];
 
-const CARD_BY_VALUE = Object.fromEntries(CARD_DEFS.map(c => [c.value, c]));
-
 const TOKENS_TO_WIN = {
   3: 5,
   4: 4,
@@ -28,7 +26,30 @@ const TOKENS_TO_WIN = {
 const HTML_CLIENT = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const HTML_GZIP = zlib.gzipSync(Buffer.from(HTML_CLIENT, 'utf8'));
 
-function createLoveLetterRoom() {
+function sanitizePfp(pfp) {
+  if (!pfp || typeof pfp !== 'object') {
+    return { kind: 'emoji', value: '👑', bg: '#EAE4F2' };
+  }
+  if (
+    pfp.kind === 'image' &&
+    typeof pfp.value === 'string' &&
+    pfp.value.startsWith('data:image/') &&
+    pfp.value.length <= 45000
+  ) {
+    return { kind: 'image', value: pfp.value, bg: '#E8E6DF' };
+  }
+  const val = typeof pfp.value === 'string' && pfp.value.trim()
+    ? pfp.value.trim().slice(0, 8)
+    : '👑';
+  const bg = typeof pfp.bg === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(pfp.bg.trim())
+    ? pfp.bg.trim()
+    : '#EAE4F2';
+  return { kind: 'emoji', value: val, bg };
+}
+
+function createLoveLetterRoom(opts = {}) {
+  const notifyHub = typeof opts.onStateChange === 'function' ? opts.onStateChange : () => {};
+
   const game = {
     stage: 'LOBBY',
     roundNumber: 0,
@@ -44,6 +65,37 @@ function createLoveLetterRoom() {
 
   const wss = new WebSocketServer({ noServer: true });
   const clientsByToken = new Map();
+  let emptyRoomTimer = null;
+  const lobbyCleanupTimers = new Map();
+
+  function clearEmptyTimer() {
+    if (emptyRoomTimer) {
+      clearTimeout(emptyRoomTimer);
+      emptyRoomTimer = null;
+    }
+  }
+
+  function scheduleEmptyCheck() {
+    clearEmptyTimer();
+    const anyConnected = game.players.some(p => p.connected);
+    if (!anyConnected && game.players.length > 0) {
+      emptyRoomTimer = setTimeout(() => {
+        if (!game.players.some(p => p.connected)) {
+          game.stage = 'LOBBY';
+          game.roundNumber = 0;
+          game.players = [];
+          game.turnIndex = 0;
+          game.lastRoundWinnerId = null;
+          game.deck = [];
+          game.setAsideCard = null;
+          game.discardPile = [];
+          game.roundSummary = null;
+          notifyHub();
+        }
+      }, 15000);
+      emptyRoomTimer.unref?.();
+    }
+  }
 
   function buildDeck() {
     const deck = [];
@@ -126,6 +178,7 @@ function createLoveLetterRoom() {
           id: p.id,
           seat: idx + 1,
           name: p.name,
+          pfp: p.pfp,
           connected: p.connected,
           tokens: p.tokens,
           eliminated: p.eliminated,
@@ -147,6 +200,7 @@ function createLoveLetterRoom() {
         if (ws.readyState === 1) ws.send(payload);
       }
     }
+    notifyHub();
   }
 
   function startNewMatch() {
@@ -497,11 +551,163 @@ function createLoveLetterRoom() {
       survivorHands: survivors.map(p => ({
         playerId: p.id,
         name: p.name,
+        pfp: p.pfp,
         card: p.hand[0]
       }))
     };
 
     broadcastState();
+  }
+
+  function resetToLobby() {
+    game.stage = 'LOBBY';
+    game.roundNumber = 0;
+    game.roundSummary = null;
+    for (const p of game.players) {
+      p.tokens = 0;
+      p.hand = [];
+      p.discards = [];
+      p.eliminated = false;
+      p.immune = false;
+    }
+  }
+
+  function removePlayerByIndex(targetIdx, kickerName = 'Admin') {
+    if (targetIdx < 0 || targetIdx >= game.players.length) return false;
+    const target = game.players[targetIdx];
+    const tTimer = lobbyCleanupTimers.get(target.token);
+    if (tTimer) {
+      clearTimeout(tTimer);
+      lobbyCleanupTimers.delete(target.token);
+    }
+
+    const socks = clientsByToken.get(target.token);
+    if (socks) {
+      clientsByToken.delete(target.token);
+      const kickMsg = JSON.stringify({ type: 'KICKED', by: kickerName });
+      for (const s of socks) {
+        try {
+          if (s.readyState === 1) s.send(kickMsg);
+          s.close();
+        } catch {}
+      }
+    }
+
+    if (game.stage === 'LOBBY') {
+      game.players.splice(targetIdx, 1);
+      scheduleEmptyCheck();
+      broadcastState();
+      return true;
+    }
+
+    const prevTurnPlayerId = game.players[game.turnIndex]?.id || null;
+    const wasTheirTurn = prevTurnPlayerId === target.id;
+    if (!target.eliminated) {
+      eliminatePlayer(target, 'kicked from game');
+    }
+    game.players.splice(targetIdx, 1);
+
+    if (game.players.length < 3) {
+      resetToLobby();
+      scheduleEmptyCheck();
+      broadcastState();
+      return true;
+    }
+
+    if (game.stage === 'ROUND_OVER' || game.stage === 'GAME_OVER') {
+      if (game.turnIndex >= game.players.length) game.turnIndex = 0;
+      scheduleEmptyCheck();
+      broadcastState();
+      return true;
+    }
+
+    const activeSurvivors = game.players.filter(p => !p.eliminated);
+    if (activeSurvivors.length <= 1 || game.deck.length === 0) {
+      endRound();
+      scheduleEmptyCheck();
+      return true;
+    }
+
+    if (wasTheirTurn) {
+      if (targetIdx >= game.players.length) {
+        game.turnIndex = 0;
+      } else {
+        game.turnIndex = targetIdx;
+      }
+      beginTurn();
+    } else {
+      const newIdx = game.players.findIndex(p => p.id === prevTurnPlayerId);
+      game.turnIndex = newIdx >= 0 ? newIdx : 0;
+      broadcastState();
+    }
+    scheduleEmptyCheck();
+    return true;
+  }
+
+  function kickByToken(targetToken, kickerName = 'Admin') {
+    const idx = game.players.findIndex(p => p.token === targetToken);
+    if (idx === -1) return false;
+    return removePlayerByIndex(idx, kickerName);
+  }
+
+  function syncProfile(token, name, pfp) {
+    const p = game.players.find(pl => pl.token === token);
+    if (!p) return false;
+    if (name && String(name).trim()) p.name = String(name).trim().slice(0, 22);
+    if (pfp) p.pfp = sanitizePfp(pfp);
+    broadcastState();
+    return true;
+  }
+
+  function leaveLobbyIfDisconnected(token) {
+    const idx = game.players.findIndex(p => p.token === token);
+    if (idx === -1) return false;
+    const p = game.players[idx];
+    if (p.connected) return false;
+    if (game.stage === 'LOBBY') {
+      game.players.splice(idx, 1);
+      broadcastState();
+      return true;
+    }
+    return false;
+  }
+
+  function getRoomSummary() {
+    const anyConnected = game.players.some(p => p.connected);
+    const activePlayers = anyConnected
+      ? game.players
+          .map((p, idx) => {
+            if (game.stage === 'LOBBY' && !p.connected) return null;
+            return {
+              token: p.token,
+              id: p.id,
+              seat: idx + 1,
+              name: p.name,
+              pfp: p.pfp,
+              connected: Boolean(p.connected)
+            };
+          })
+          .filter(Boolean)
+      : [];
+
+    const inMatch = anyConnected && game.stage !== 'LOBBY';
+    const statusLabel = !anyConnected || activePlayers.length === 0
+      ? 'Empty Room'
+      : (game.stage === 'LOBBY'
+          ? 'Waiting in Lobby'
+          : `In Match · Round ${game.roundNumber}`);
+
+    return {
+      gameId: 'love-letter',
+      title: 'Love Letter',
+      path: '/love-letter',
+      minPlayers: 3,
+      maxPlayers: 5,
+      stage: game.stage,
+      inMatch,
+      statusLabel,
+      players: activePlayers
+    };
   }
 
   wss.on('connection', (ws) => {
@@ -519,6 +725,12 @@ function createLoveLetterRoom() {
         const token = String(msg.token || '').trim();
         if (!token) return;
         boundToken = token;
+        clearEmptyTimer();
+        const tTimer = lobbyCleanupTimers.get(token);
+        if (tTimer) {
+          clearTimeout(tTimer);
+          lobbyCleanupTimers.delete(token);
+        }
 
         if (!clientsByToken.has(token)) {
           clientsByToken.set(token, new Set());
@@ -531,6 +743,9 @@ function createLoveLetterRoom() {
           if (msg.name && typeof msg.name === 'string' && msg.name.trim()) {
             player.name = msg.name.trim().slice(0, 22);
           }
+          if (msg.pfp) {
+            player.pfp = sanitizePfp(msg.pfp);
+          }
         } else if (game.stage === 'LOBBY' && game.players.length < 5) {
           const seatNum = game.players.length + 1;
           const cleanName = (msg.name && String(msg.name).trim())
@@ -540,6 +755,7 @@ function createLoveLetterRoom() {
             token,
             id: `p_${crypto.randomBytes(4).toString('hex')}`,
             name: cleanName,
+            pfp: sanitizePfp(msg.pfp),
             connected: true,
             tokens: 0,
             hand: [],
@@ -559,12 +775,12 @@ function createLoveLetterRoom() {
       if (!player) return;
 
       switch (msg.type) {
-        case 'SET_NAME': {
+        case 'SET_NAME':
+        case 'SET_PROFILE': {
           const newName = String(msg.name || '').trim().slice(0, 22);
-          if (newName) {
-            player.name = newName;
-            broadcastState();
-          }
+          if (newName) player.name = newName;
+          if (msg.pfp) player.pfp = sanitizePfp(msg.pfp);
+          broadcastState();
           break;
         }
 
@@ -572,32 +788,9 @@ function createLoveLetterRoom() {
           const targetId = msg.targetPlayerId || msg.targetId;
           if (!targetId || targetId === player.id) break;
           const targetIdx = game.players.findIndex(p => p.id === targetId);
-          if (targetIdx === -1) break;
-          const target = game.players[targetIdx];
-
-          if (game.stage === 'LOBBY') {
-            game.players.splice(targetIdx, 1);
-          } else {
-            const wasActive = !target.eliminated;
-            const wasTheirTurn = game.players[game.turnIndex]?.id === target.id;
-
-            if (wasActive) {
-              eliminatePlayer(target, 'kicked from game');
-            }
-            game.players.splice(targetIdx, 1);
-
-            if (game.turnIndex >= game.players.length) {
-              game.turnIndex = 0;
-            }
-
-            const activeSurvivors = game.players.filter(p => !p.eliminated);
-            if (activeSurvivors.length <= 1 || game.deck.length === 0) {
-              endRound();
-            } else if (wasTheirTurn) {
-              advanceTurnOrEndRound();
-            }
+          if (targetIdx !== -1) {
+            removePlayerByIndex(targetIdx, player.name);
           }
-          broadcastState();
           break;
         }
 
@@ -605,16 +798,7 @@ function createLoveLetterRoom() {
           if (game.players.length >= 3 && game.players.length <= 5) {
             startNewMatch();
           } else {
-            game.stage = 'LOBBY';
-            game.roundNumber = 0;
-            game.roundSummary = null;
-            for (const p of game.players) {
-              p.tokens = 0;
-              p.hand = [];
-              p.discards = [];
-              p.eliminated = false;
-              p.immune = false;
-            }
+            resetToLobby();
             broadcastState();
           }
           break;
@@ -651,16 +835,7 @@ function createLoveLetterRoom() {
         }
 
         case 'RETURN_LOBBY': {
-          game.stage = 'LOBBY';
-          game.roundNumber = 0;
-          game.roundSummary = null;
-          for (const p of game.players) {
-            p.tokens = 0;
-            p.hand = [];
-            p.discards = [];
-            p.eliminated = false;
-            p.immune = false;
-          }
+          resetToLobby();
           broadcastState();
           break;
         }
@@ -683,9 +858,20 @@ function createLoveLetterRoom() {
       if (set) {
         set.delete(ws);
         if (set.size === 0) {
+          clientsByToken.delete(boundToken);
           const player = game.players.find(p => p.token === boundToken);
           if (player) {
             player.connected = false;
+            if (game.stage === 'LOBBY') {
+              const tok = boundToken;
+              const t = setTimeout(() => {
+                lobbyCleanupTimers.delete(tok);
+                leaveLobbyIfDisconnected(tok);
+              }, 20000);
+              t.unref?.();
+              lobbyCleanupTimers.set(tok, t);
+            }
+            scheduleEmptyCheck();
             broadcastState();
           }
         }
@@ -695,6 +881,10 @@ function createLoveLetterRoom() {
 
   return {
     wss,
+    getRoomSummary,
+    kickByToken,
+    syncProfile,
+    leaveLobbyIfDisconnected,
     serveHtml: (req, res) => {
       const acceptEncoding = (req && req.headers && req.headers['accept-encoding']) || '';
       if (acceptEncoding.includes('gzip')) {

@@ -1,8 +1,6 @@
 /**
  * COCKROACH POKER (Kakerlakenpoker) — Real-Time Multiplayer Server
  * Classic (64 Cards) & Royal Edition (65 Cards) (3–5 Players)
- *
- * Reverse set-collection bluffing game. Zero bots, pure psychological bluffing.
  */
 
 const http = require('http');
@@ -15,9 +13,26 @@ const { WebSocketServer } = require('ws');
 const HTML_CLIENT = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const HTML_GZIP = zlib.gzipSync(Buffer.from(HTML_CLIENT, 'utf8'));
 
-// ============================================================================
-// 1. DECLARATIVE DECK & RULESET SPECIFICATION
-// ============================================================================
+function sanitizePfp(pfp) {
+  if (!pfp || typeof pfp !== 'object') {
+    return { kind: 'emoji', value: '🪳', bg: '#F2E2E2' };
+  }
+  if (
+    pfp.kind === 'image' &&
+    typeof pfp.value === 'string' &&
+    pfp.value.startsWith('data:image/') &&
+    pfp.value.length <= 45000
+  ) {
+    return { kind: 'image', value: pfp.value, bg: '#E8E6DF' };
+  }
+  const val = typeof pfp.value === 'string' && pfp.value.trim()
+    ? pfp.value.trim().slice(0, 8)
+    : '🪳';
+  const bg = typeof pfp.bg === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(pfp.bg.trim())
+    ? pfp.bg.trim()
+    : '#F2E2E2';
+  return { kind: 'emoji', value: val, bg };
+}
 
 const CRITTERS = [
   { id: 'COCKROACH', name: 'Cockroach', code: 'CKR', glyph: '🪳' },
@@ -45,9 +60,9 @@ const MODE_SPEC = {
   ROYAL: {
     name: 'Royal (65 Cards · Royals & Penalty Deck)',
     speciesIds: ['COCKROACH', 'RAT', 'STINK_BUG', 'BAT', 'FLY', 'TOAD', 'SCORPION'],
-    copiesPerSpecies: 7, // 7 standard + 1 royal = 8 per species (56 cards)
+    copiesPerSpecies: 7,
     includeRoyals: true,
-    includeSpecials: true, // +1 Wild (🎭) +1 Blank Lie (∅) = 58 cards + 7 penalty deck = 65 cards
+    includeSpecials: true,
     penaltyDeckCount: 7,
     lossSameCount: 4
   }
@@ -134,29 +149,66 @@ function formatClaimLabel(claimedType) {
   return c ? `${c.glyph} ${c.name}` : claimedType;
 }
 
-// ============================================================================
-// 2. ROOM ENGINE FACTORY
-// ============================================================================
-
-function createCockroachRoom() {
+function createCockroachRoom(opts = {}) {
+  const notifyHub = typeof opts.onStateChange === 'function' ? opts.onStateChange : () => {};
   const wss = new WebSocketServer({ noServer: true });
-  const htmlPath = path.join(__dirname, 'index.html');
 
   const game = {
-    mode: 'CLASSIC', // 'CLASSIC' | 'ROYAL'
-    stage: 'LOBBY',  // 'LOBBY' | 'START_CHAIN' | 'RESPOND_PASS' | 'GAME_OVER'
-    players: [],     // { token, id, name, connected, hand, penalties }
+    mode: 'CLASSIC',
+    stage: 'LOBBY', // 'LOBBY' | 'START_CHAIN' | 'RESPOND_PASS' | 'GAME_OVER'
+    players: [],    // { token, id, name, pfp, connected, hand, penalties }
     turnPlayerId: null,
     penaltyDeck: [],
-    activePass: null, // { card, senderId, receiverId, claimedType, seenByIds, hasPeeked, history }
-    loserInfo: null,  // { loserId, loserName, reason }
+    activePass: null,
+    loserInfo: null,
     lastAnnouncement: 'Welcome to Cockroach Poker! 3–5 players required.'
   };
 
   const clientsByToken = new Map();
+  let emptyRoomTimer = null;
+  const lobbyCleanupTimers = new Map();
+
+  function clearEmptyTimer() {
+    if (emptyRoomTimer) {
+      clearTimeout(emptyRoomTimer);
+      emptyRoomTimer = null;
+    }
+  }
+
+  function scheduleEmptyCheck() {
+    clearEmptyTimer();
+    const anyConnected = game.players.some(p => p.connected);
+    if (!anyConnected && game.players.length > 0) {
+      emptyRoomTimer = setTimeout(() => {
+        if (!game.players.some(p => p.connected)) {
+          game.stage = 'LOBBY';
+          game.players = [];
+          game.turnPlayerId = null;
+          game.penaltyDeck = [];
+          game.activePass = null;
+          game.loserInfo = null;
+          game.lastAnnouncement = 'Welcome to Cockroach Poker! 3–5 players required.';
+          notifyHub();
+        }
+      }, 15000);
+      emptyRoomTimer.unref?.();
+    }
+  }
 
   function setAnnouncement(text) {
     game.lastAnnouncement = text;
+  }
+
+  function resetToLobby() {
+    game.stage = 'LOBBY';
+    game.turnPlayerId = null;
+    game.activePass = null;
+    game.loserInfo = null;
+    game.penaltyDeck = [];
+    for (const p of game.players) {
+      p.hand = [];
+      p.penalties = [];
+    }
   }
 
   function getValidClaimsForMode() {
@@ -223,7 +275,6 @@ function createCockroachRoom() {
       p.penalties = [];
     }
 
-    // Deal remaining cards evenly around the table
     let pIdx = 0;
     while (deck.length > 0) {
       game.players[pIdx].hand.push(deck.pop());
@@ -327,7 +378,7 @@ function createCockroachRoom() {
     if (game.stage !== 'RESPOND_PASS' || !game.activePass) return;
     if (game.activePass.receiverId !== player.id || game.activePass.hasPeeked) return;
 
-    const believeClaim = Boolean(payload.believeClaim); // true = "True", false = "Bluff"
+    const believeClaim = Boolean(payload.believeClaim);
     const { card, senderId, claimedType } = game.activePass;
     const sender = game.players.find(p => p.id === senderId);
     if (!sender) return;
@@ -338,7 +389,6 @@ function createCockroachRoom() {
 
     const cardLabel = `[${card.glyph} ${card.name}]`;
 
-    // Apply penalty
     if (card.kind === 'WILD_SPECIES' || card.kind === 'BLANK_LIE') {
       if (game.penaltyDeck.length > 0) {
         const penCard = game.penaltyDeck.pop();
@@ -360,14 +410,12 @@ function createCockroachRoom() {
       setAnnouncement(`${player.name} called "${believeClaim ? 'TRUE' : 'BLUFF'}": Revealed ${cardLabel}! ${receiverGuessedRight ? `${player.name} was RIGHT!` : `${player.name} was FOOLED!`} ${victim.name} takes the penalty${royalText}`);
     }
 
-    // Check immediate loss conditions
     const lossReason = checkPenaltyLossCondition(victim);
     if (lossReason) {
       triggerGameOver(victim, lossReason);
       return;
     }
 
-    // Victim must start next chain: if hand is empty, they lose!
     if (victim.hand.length === 0) {
       triggerGameOver(victim, 'Forced to start next bluff chain with 0 cards remaining in hand!');
       return;
@@ -379,10 +427,6 @@ function createCockroachRoom() {
 
     broadcastState();
   }
-
-  // ============================================================================
-  // 3. SANITIZED CLIENT STATE
-  // ============================================================================
 
   function sanitizeStateFor(viewerToken) {
     const viewer = game.players.find(p => p.token === viewerToken);
@@ -430,6 +474,7 @@ function createCockroachRoom() {
           id: p.id,
           seat: idx + 1,
           name: p.name,
+          pfp: p.pfp,
           connected: p.connected,
           handCount: p.hand.length,
           hand: isSelf || revealAll ? p.hand : p.hand.map(() => '??'),
@@ -449,11 +494,151 @@ function createCockroachRoom() {
         if (ws.readyState === 1) ws.send(payload);
       }
     }
+    notifyHub();
   }
 
-  // ============================================================================
-  // 4. WEBSOCKET DISPATCHER
-  // ============================================================================
+  function removePlayerByIndex(targetIdx, kickerName = 'Admin') {
+    if (targetIdx < 0 || targetIdx >= game.players.length) return false;
+    const kicked = game.players[targetIdx];
+    const tTimer = lobbyCleanupTimers.get(kicked.token);
+    if (tTimer) {
+      clearTimeout(tTimer);
+      lobbyCleanupTimers.delete(kicked.token);
+    }
+
+    const socks = clientsByToken.get(kicked.token);
+    if (socks) {
+      clientsByToken.delete(kicked.token);
+      const kickMsg = JSON.stringify({ type: 'KICKED', by: kickerName });
+      for (const s of socks) {
+        try {
+          if (s.readyState === 1) s.send(kickMsg);
+          s.close();
+        } catch {}
+      }
+    }
+
+    game.players.splice(targetIdx, 1);
+
+    if (game.stage === 'LOBBY') {
+      setAnnouncement(`${kickerName} removed ${kicked.name} from the room.`);
+      scheduleEmptyCheck();
+      broadcastState();
+      return true;
+    }
+
+    if (game.players.length < 3) {
+      resetToLobby();
+      setAnnouncement(`${kicked.name} left — fewer than 3 players remain. Returned to lobby.`);
+      scheduleEmptyCheck();
+      broadcastState();
+      return true;
+    }
+
+    if (game.stage === 'START_CHAIN' && game.turnPlayerId === kicked.id) {
+      const nextWithCards =
+        game.players[targetIdx % game.players.length]?.hand.length > 0
+          ? game.players[targetIdx % game.players.length]
+          : game.players.find(p => p.hand.length > 0);
+      if (nextWithCards) {
+        game.turnPlayerId = nextWithCards.id;
+        setAnnouncement(`${kicked.name} was removed. ${nextWithCards.name} now starts the next pass!`);
+      } else {
+        resetToLobby();
+      }
+    } else if (game.stage === 'RESPOND_PASS' && game.activePass) {
+      game.activePass.seenByIds = game.activePass.seenByIds.filter(id => id !== kicked.id);
+      if (game.activePass.senderId === kicked.id || game.activePass.receiverId === kicked.id) {
+        const survivorId = game.activePass.receiverId === kicked.id
+          ? game.activePass.senderId
+          : game.activePass.receiverId;
+        const survivor = game.players.find(p => p.id === survivorId);
+        if (survivor && game.activePass.senderId === survivor.id && game.activePass.card) {
+          survivor.hand.push(game.activePass.card);
+        }
+        game.activePass = null;
+        game.stage = 'START_CHAIN';
+        const nextStarter = (survivor && survivor.hand.length > 0)
+          ? survivor
+          : game.players.find(p => p.hand.length > 0);
+        if (nextStarter) {
+          game.turnPlayerId = nextStarter.id;
+          setAnnouncement(`${kicked.name} was removed mid-pass. ${nextStarter.name} starts a fresh bluff chain!`);
+        } else {
+          resetToLobby();
+        }
+      }
+    }
+
+    scheduleEmptyCheck();
+    broadcastState();
+    return true;
+  }
+
+  function kickByToken(targetToken, kickerName = 'Admin') {
+    const idx = game.players.findIndex(p => p.token === targetToken);
+    if (idx === -1) return false;
+    return removePlayerByIndex(idx, kickerName);
+  }
+
+  function syncProfile(token, name, pfp) {
+    const p = game.players.find(pl => pl.token === token);
+    if (!p) return false;
+    if (name && String(name).trim()) p.name = String(name).trim().slice(0, 16);
+    if (pfp) p.pfp = sanitizePfp(pfp);
+    broadcastState();
+    return true;
+  }
+
+  function leaveLobbyIfDisconnected(token) {
+    const idx = game.players.findIndex(p => p.token === token);
+    if (idx === -1) return false;
+    if (game.players[idx].connected) return false;
+    if (game.stage === 'LOBBY') {
+      game.players.splice(idx, 1);
+      broadcastState();
+      return true;
+    }
+    return false;
+  }
+
+  function getRoomSummary() {
+    const anyConnected = game.players.some(p => p.connected);
+    const activePlayers = anyConnected
+      ? game.players
+          .map((p, idx) => {
+            if (game.stage === 'LOBBY' && !p.connected) return null;
+            return {
+              token: p.token,
+              id: p.id,
+              seat: idx + 1,
+              name: p.name,
+              pfp: p.pfp,
+              connected: Boolean(p.connected)
+            };
+          })
+          .filter(Boolean)
+      : [];
+
+    const inMatch = anyConnected && game.stage !== 'LOBBY';
+    const statusLabel = !anyConnected || activePlayers.length === 0
+      ? 'Empty Room'
+      : (game.stage === 'LOBBY'
+          ? 'Waiting in Lobby'
+          : (game.stage === 'GAME_OVER' ? 'Match Finished' : 'In Match · Bluffing'));
+
+    return {
+      gameId: 'cockroach-poker',
+      title: 'Cockroach Poker',
+      path: '/cockroach',
+      minPlayers: 3,
+      maxPlayers: 5,
+      stage: game.stage,
+      inMatch,
+      statusLabel,
+      players: activePlayers
+    };
+  }
 
   wss.on('connection', (ws) => {
     let boundToken = null;
@@ -470,6 +655,12 @@ function createCockroachRoom() {
         const token = String(msg.token || '').trim();
         if (!token) return;
         boundToken = token;
+        clearEmptyTimer();
+        const tTimer = lobbyCleanupTimers.get(token);
+        if (tTimer) {
+          clearTimeout(tTimer);
+          lobbyCleanupTimers.delete(token);
+        }
 
         if (!clientsByToken.has(token)) {
           clientsByToken.set(token, new Set());
@@ -480,6 +671,7 @@ function createCockroachRoom() {
         if (player) {
           player.connected = true;
           if (msg.name && msg.name.trim()) player.name = msg.name.trim().slice(0, 16);
+          if (msg.pfp) player.pfp = sanitizePfp(msg.pfp);
         } else {
           if (game.stage !== 'LOBBY' && game.stage !== 'GAME_OVER') {
             // Join as spectator if match in progress
@@ -489,6 +681,7 @@ function createCockroachRoom() {
               token,
               id: `p_${crypto.randomBytes(4).toString('hex')}`,
               name: msg.name && msg.name.trim() ? msg.name.trim().slice(0, 16) : `Player ${nextSeat}`,
+              pfp: sanitizePfp(msg.pfp),
               connected: true,
               hand: [],
               penalties: []
@@ -506,12 +699,12 @@ function createCockroachRoom() {
       if (!player) return;
 
       switch (msg.type) {
-        case 'SET_NAME': {
+        case 'SET_NAME':
+        case 'SET_PROFILE': {
           const name = String(msg.name || '').trim().slice(0, 16);
-          if (name) {
-            player.name = name;
-            broadcastState();
-          }
+          if (name) player.name = name;
+          if (msg.pfp) player.pfp = sanitizePfp(msg.pfp);
+          broadcastState();
           break;
         }
 
@@ -526,22 +719,17 @@ function createCockroachRoom() {
         }
 
         case 'KICK': {
-          if (game.stage === 'LOBBY') {
-            const host = game.players[0];
-            if (host && host.id === player.id) {
-              const targetIdx = game.players.findIndex(p => p.id === msg.targetId);
-              if (targetIdx > 0) {
-                const [kicked] = game.players.splice(targetIdx, 1);
-                setAnnouncement(`${host.name} removed ${kicked.name} from the room.`);
-                broadcastState();
-              }
-            }
+          const targetId = msg.targetId || msg.targetPlayerId;
+          if (!targetId || targetId === player.id) break;
+          const targetIdx = game.players.findIndex(p => p.id === targetId);
+          if (targetIdx !== -1) {
+            removePlayerByIndex(targetIdx, player.name);
           }
           break;
         }
 
         case 'START_MATCH': {
-          if (game.stage === 'LOBBY') {
+          if (game.stage === 'LOBBY' || game.stage === 'GAME_OVER') {
             startNewMatch();
           }
           break;
@@ -570,20 +758,15 @@ function createCockroachRoom() {
         case 'RESET_MATCH': {
           if (game.players.length >= 3 && game.players.length <= 5) {
             startNewMatch();
+          } else {
+            resetToLobby();
+            broadcastState();
           }
           break;
         }
 
         case 'RETURN_LOBBY': {
-          game.stage = 'LOBBY';
-          game.turnPlayerId = null;
-          game.activePass = null;
-          game.loserInfo = null;
-          game.penaltyDeck = [];
-          for (const p of game.players) {
-            p.hand = [];
-            p.penalties = [];
-          }
+          resetToLobby();
           setAnnouncement('Returned to parlor lobby. Ready up to play!');
           broadcastState();
           break;
@@ -597,9 +780,20 @@ function createCockroachRoom() {
       if (set) {
         set.delete(ws);
         if (set.size === 0) {
+          clientsByToken.delete(boundToken);
           const p = game.players.find(x => x.token === boundToken);
           if (p) {
             p.connected = false;
+            if (game.stage === 'LOBBY') {
+              const tok = boundToken;
+              const t = setTimeout(() => {
+                lobbyCleanupTimers.delete(tok);
+                leaveLobbyIfDisconnected(tok);
+              }, 20000);
+              t.unref?.();
+              lobbyCleanupTimers.set(tok, t);
+            }
+            scheduleEmptyCheck();
             broadcastState();
           }
         }
@@ -609,6 +803,10 @@ function createCockroachRoom() {
 
   return {
     wss,
+    getRoomSummary,
+    kickByToken,
+    syncProfile,
+    leaveLobbyIfDisconnected,
     serveHtml: (req, res) => {
       const acceptEncoding = (req && req.headers && req.headers['accept-encoding']) || '';
       if (acceptEncoding.includes('gzip')) {
@@ -622,7 +820,6 @@ function createCockroachRoom() {
   };
 }
 
-// Standalone runner
 if (require.main === module) {
   const PORT = process.env.PORT || 3000;
   const room = createCockroachRoom();
