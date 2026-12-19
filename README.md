@@ -2,6 +2,12 @@
 
 A unified parlor game hub for real-time multiplayer tabletop games in the browser. Zero accounts required, ultra-low latency WebSockets, and crafted in the Anthropic editorial design style.
 
+### ✨ Universal Private Lobby Features
+- **Universal Profile (`localStorage` + Warm Server Cache):** Top-right profile configurator supporting both **Custom Image Upload** (auto-cropped & compressed to `64×64` WebP/JPEG) and **16 Parlor Avatars + 8 Editorial Badge Tones**, automatically synced across all 5 games.
+- **Live Online Players List (`/lobby/ws`):** Real-time presence bar (placed right before the Profile button) showing everyone online across the Lounge and inside active game rooms, with direct room links and 1-click Kick controls.
+- **Live Occupied Room Highlighting:** Game cards dynamically highlight when friends join, displaying live seated player avatars, names, seat counts, and room state (`Waiting in Lobby` vs. `In Match`).
+- **Everyone is Admin:** Any player can kick AFK/ghost tabs (from the Online Players list, pre-game lobbies, or mid-match) and manage room modes, starts, and resets without waiting on Seat 1.
+
 ---
 
 ## 🎲 Included Games
@@ -138,7 +144,7 @@ tabletop-hub/
 │   ├── love-letter/
 │   │   ├── index.html        # Love Letter 2019 client UI & SVG card art
 │   │   └── server.js         # Love Letter 2019 game engine & card actions
-│   ├── thai-slave/
+│   ├── slave-card-game/
 │   │   ├── index.html        # Thai Slave client UI
 │   │   └── server.js         # Thai Slave game engine & tribute ceremony
 │   ├── flip-7/

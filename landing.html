@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
-  <title>Tabletop Hub — Unified Parlor Game Lounge</title>
+  <title>Tabletop Lounge — Universal Parlor Lobby</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg: #FAF9F5;
@@ -14,136 +14,459 @@
       --surface-elevated: #FFFFFF;
       --text: #141413;
       --text-muted: #666560;
+      --text-subtle: #8E8C84;
       --border: #E5E2DC;
       --border-strong: #CECAC0;
       --accent: #D97757;
-      --accent-hover: #C26141;
-      --accent-soft: rgba(217, 119, 87, 0.10);
+      --accent-hover: #C6613F;
+      --accent-soft: rgba(217, 119, 87, 0.12);
+      --accent-glow: rgba(217, 119, 87, 0.22);
+      --sage: #2E6B4E;
+      --sage-soft: rgba(46, 107, 78, 0.12);
+      --crimson: #9E3333;
+      --crimson-soft: rgba(158, 51, 51, 0.10);
+      --occupied-tint: #FFFDFB;
       --shadow-sm: 0 1px 3px rgba(20,20,19,0.04), 0 2px 8px rgba(20,20,19,0.03);
-      --shadow-md: 0 6px 20px rgba(20,20,19,0.06), 0 1px 3px rgba(20,20,19,0.04);
+      --shadow-md: 0 8px 24px rgba(20,20,19,0.08), 0 2px 6px rgba(20,20,19,0.04);
+      --shadow-lg: 0 18px 42px rgba(20,20,19,0.16);
     }
+
     html[data-theme="dark"] {
       --bg: #141413;
       --surface: #1C1B18;
       --surface-elevated: #22211D;
       --text: #ECE9E2;
       --text-muted: #9E9B93;
+      --text-subtle: #76746D;
       --border: #2A2925;
       --border-strong: #3B3933;
       --accent: #D97757;
       --accent-hover: #E2886B;
-      --accent-soft: rgba(217, 119, 87, 0.16);
+      --accent-soft: rgba(217, 119, 87, 0.18);
+      --accent-glow: rgba(217, 119, 87, 0.28);
+      --sage: #52B788;
+      --sage-soft: rgba(82, 183, 136, 0.16);
+      --crimson: #E06C60;
+      --crimson-soft: rgba(224, 108, 96, 0.16);
+      --occupied-tint: #28241F;
       --shadow-sm: 0 2px 8px rgba(0,0,0,0.35);
-      --shadow-md: 0 8px 24px rgba(0,0,0,0.5);
+      --shadow-md: 0 10px 28px rgba(0,0,0,0.5);
+      --shadow-lg: 0 20px 48px rgba(0,0,0,0.7);
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
     body {
       background: var(--bg);
       color: var(--text);
-      font-family: 'Inter', sans-serif;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
-      padding: clamp(16px, 4vw, 32px) clamp(14px, 4vw, 24px) clamp(32px, 6vw, 60px);
-      padding-top: max(clamp(16px, 4vw, 32px), env(safe-area-inset-top));
-      padding-bottom: max(clamp(32px, 6vw, 60px), env(safe-area-inset-bottom));
+      padding-top: max(clamp(14px, 3vw, 26px), env(safe-area-inset-top));
+      padding-bottom: max(clamp(32px, 6vw, 56px), env(safe-area-inset-bottom));
+      padding-left: max(clamp(14px, 4vw, 24px), env(safe-area-inset-left));
+      padding-right: max(clamp(14px, 4vw, 24px), env(safe-area-inset-right));
       -webkit-font-smoothing: antialiased;
       touch-action: manipulation;
     }
+
     .container {
-      max-width: 900px;
+      max-width: 980px;
       width: 100%;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: clamp(20px, 3.5vw, 32px);
+      gap: clamp(18px, 3vw, 28px);
     }
-    header {
+
+    /* TOP HEADER & UNIVERSAL BAR */
+    header.lobby-header {
       border-bottom: 1px solid var(--border);
       padding-bottom: 16px;
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 14px;
+      position: relative;
+      z-index: 40;
     }
+
     .brand h1 {
-      font-family: 'Newsreader', serif;
-      font-size: clamp(1.75rem, 5vw, 2.35rem);
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: clamp(1.65rem, 4.5vw, 2.25rem);
       font-weight: 500;
       letter-spacing: -0.025em;
       line-height: 1.15;
     }
+
     .brand .subtitle {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--text-muted);
       margin-top: 4px;
     }
-    .status-badge {
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      position: relative;
+    }
+
+    /* AVATAR COMPONENT */
+    .tt-avatar {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      flex-shrink: 0;
+      user-select: none;
+      font-style: normal;
+      line-height: 1;
+      background: var(--surface);
+    }
+
+    .tt-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* ICON BUTTON (THEME) */
+    .icon-pill-btn {
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.14s ease;
+    }
+    .icon-pill-btn:hover {
+      border-color: var(--text);
+      background: var(--surface);
+    }
+
+    /* 2. ONLINE PLAYERS BUTTON (BEFORE PROFILE LOGO) */
+    .online-wrap {
+      position: relative;
+    }
+
+    .online-btn {
+      height: 40px;
+      padding: 0 13px 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.75rem;
-      padding: 5px 12px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      color: var(--text-muted);
-      white-space: nowrap;
+      font-weight: 600;
+      transition: all 0.14s ease;
+      box-shadow: var(--shadow-sm);
     }
-    .hero {
+
+    .online-btn:hover,
+    .online-btn.active {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .live-pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--sage);
+      box-shadow: 0 0 0 3px var(--sage-soft);
+      flex-shrink: 0;
+    }
+
+    .avatar-stack {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .avatar-stack .tt-avatar {
+      width: 24px;
+      height: 24px;
+      font-size: 13px;
+      margin-left: -7px;
+      border: 1.5px solid var(--surface-elevated);
+    }
+
+    .avatar-stack .tt-avatar:first-child {
+      margin-left: 0;
+    }
+
+    /* ONLINE PLAYERS POPOVER */
+    .online-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 330px;
+      max-width: calc(100vw - 28px);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: var(--shadow-lg);
+      padding: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 80;
+    }
+
+    .online-popover.open {
+      display: flex;
+    }
+
+    .popover-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .popover-title {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .admin-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent);
+    }
+
+    .online-list {
       display: flex;
       flex-direction: column;
       gap: 8px;
+      max-height: 310px;
+      overflow-y: auto;
     }
+
+    .online-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .online-row-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .online-person-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .online-person-name {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .you-chip {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.62rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .online-person-loc {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    a.online-person-loc.in-game {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    a.online-person-loc.in-game:hover {
+      text-decoration: underline;
+    }
+
+    .kick-btn {
+      background: var(--crimson-soft);
+      border: 1px solid rgba(158, 51, 51, 0.28);
+      color: var(--crimson);
+      border-radius: 5px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 4px 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.12s ease;
+    }
+    .kick-btn:hover {
+      background: var(--crimson);
+      border-color: var(--crimson);
+      color: #FFF;
+    }
+
+    /* 1. UNIVERSAL PROFILE BUTTON LOGO (TOP RIGHT) */
+    .profile-btn {
+      height: 40px;
+      padding: 4px 12px 4px 5px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.14s ease;
+      max-width: 210px;
+    }
+
+    .profile-btn:hover {
+      border-color: var(--accent);
+      box-shadow: 0 2px 10px var(--accent-soft);
+    }
+
+    .profile-btn-name {
+      font-size: 0.84rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .profile-btn-edit {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    /* BANNERS */
+    .notice-banner {
+      padding: 12px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.88rem;
+    }
+
+    .hero {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
     .hero-lead {
-      font-family: 'Newsreader', serif;
-      font-size: clamp(1.15rem, 3.2vw, 1.45rem);
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: clamp(1.1rem, 2.8vw, 1.35rem);
       font-weight: 400;
       font-style: italic;
       color: var(--text-muted);
       line-height: 1.4;
     }
+
+    /* 3. GAMES GRID & ACTIVE ROOM HIGHLIGHTING */
     .games-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(285px, 1fr));
       gap: clamp(14px, 2.5vw, 20px);
     }
+
     .game-card {
       background: var(--surface-elevated);
       border: 1px solid var(--border-strong);
       border-radius: 12px;
-      padding: clamp(18px, 3vw, 26px);
+      padding: clamp(18px, 3vw, 24px);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 18px;
+      gap: 16px;
       box-shadow: var(--shadow-sm);
-      transition: all 0.16s ease;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
       text-decoration: none;
       color: inherit;
       min-width: 0;
-      max-width: 100%;
+      position: relative;
     }
+
     .game-card:hover {
       transform: translateY(-3px);
       border-color: var(--accent);
-      box-shadow: 0 12px 28px rgba(20,20,19,0.08), 0 2px 6px rgba(217,119,87,0.18);
+      box-shadow: var(--shadow-md);
     }
+
     .game-card:active {
-      transform: scale(0.985);
+      transform: scale(0.99);
     }
-    .game-card.highlight {
-      border: 1.5px solid var(--accent);
-      background: linear-gradient(180deg, #FFFFFF 0%, #FDF9F6 100%);
-      box-shadow: 0 4px 18px rgba(217, 119, 87, 0.12);
-      position: relative;
+
+    /* OCCUPIED GAME HIGHLIGHT */
+    .game-card.is-occupied {
+      border: 2px solid var(--accent);
+      background: var(--occupied-tint);
+      box-shadow: 0 10px 28px var(--accent-glow), var(--shadow-sm);
     }
-    .game-card.highlight:hover {
-      border-color: #C6613F;
-      box-shadow: 0 12px 30px rgba(217, 119, 87, 0.25);
-    }
+
     .card-meta {
       display: flex;
       justify-content: space-between;
@@ -152,59 +475,132 @@
       gap: 8px;
       margin-bottom: 10px;
     }
-    .live-dot {
-      display: inline-block;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #2E6F40;
-      margin-right: 5px;
-    }
+
     .game-pill {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       font-weight: 600;
       padding: 3px 8px;
       border-radius: 4px;
-      background: var(--accent-soft);
-      border: 1px solid var(--accent);
-      color: var(--accent);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
       text-transform: uppercase;
       white-space: nowrap;
     }
-    .players-tag {
+
+    .game-card.is-occupied .game-pill {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .room-state-pill {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
+      font-weight: 600;
       color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       white-space: nowrap;
     }
+
+    .room-state-pill.occupied-lobby {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--sage-soft);
+      border: 1px solid var(--sage);
+      color: var(--sage);
+    }
+
+    .room-state-pill.occupied-match {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+    }
+
     .game-title {
-      font-family: 'Newsreader', serif;
-      font-size: clamp(1.45rem, 3.5vw, 1.85rem);
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: clamp(1.45rem, 3.4vw, 1.8rem);
       font-weight: 600;
       line-height: 1.2;
       color: var(--text);
     }
+
     .game-desc {
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       line-height: 1.5;
       color: var(--text-muted);
       margin-top: 6px;
     }
+
+    /* LIVE SEATED ROSTER ON CARD */
+    .live-roster-box {
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(217, 119, 87, 0.35);
+      margin-bottom: 12px;
+    }
+
+    .game-card.is-occupied .live-roster-box {
+      display: flex;
+    }
+
+    .live-roster-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .live-roster-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .roster-player-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px 3px 4px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text);
+      max-width: 100%;
+    }
+
     .card-art-preview {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 14px;
+      padding: 9px 12px;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 6px;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.82rem;
+      font-size: 0.78rem;
       color: var(--text);
       overflow-x: auto;
       white-space: nowrap;
+      margin-bottom: 12px;
     }
+
     .btn-enter {
       display: inline-flex;
       align-items: center;
@@ -213,9 +609,9 @@
       background: var(--text);
       color: var(--bg);
       font-family: 'Inter', sans-serif;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       font-weight: 600;
-      padding: 12px 20px;
+      padding: 11px 18px;
       min-height: 44px;
       border-radius: 8px;
       border: 1px solid var(--text);
@@ -223,93 +619,240 @@
       text-align: center;
       width: 100%;
     }
-    .game-card:hover .btn-enter,
-    .game-card:active .btn-enter {
+
+    .game-card.is-occupied .btn-enter,
+    .game-card:hover .btn-enter {
       background: var(--accent);
       border-color: var(--accent);
+      color: #FFFFFF;
     }
+
+    /* UNIVERSAL PROFILE MODAL */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 20, 19, 0.52);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      max-width: 460px;
+      width: 100%;
+      max-height: 92dvh;
+      overflow-y: auto;
+      padding: 22px 24px;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+
+    .modal-title {
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: 1.45rem;
+      font-weight: 600;
+    }
+
+    .modal-sub {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .profile-preview-hero {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .field-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    .text-input {
+      width: 100%;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.95rem;
+      font-weight: 500;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text);
+    }
+    .text-input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .upload-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-secondary {
+      font-family: 'Inter', sans-serif;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.12s ease;
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+
+    .btn-primary {
+      font-family: 'Inter', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 10px 20px;
+      border-radius: 7px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #FFFFFF;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .emoji-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 6px;
+    }
+
+    .emoji-choice {
+      height: 38px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 1.15rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.12s ease;
+    }
+
+    .emoji-choice:hover {
+      border-color: var(--text);
+    }
+
+    .emoji-choice.selected {
+      border: 2px solid var(--accent);
+      background: var(--accent-soft);
+      transform: scale(1.06);
+    }
+
+    .color-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .color-swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid var(--border-strong);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .color-swatch.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--surface-elevated), 0 0 0 4px var(--accent);
+      transform: scale(1.08);
+    }
+
     footer {
       border-top: 1px solid var(--border);
-      padding-top: 20px;
-      margin-top: 12px;
+      padding-top: 18px;
+      margin-top: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 12px;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.75rem;
+      font-size: 0.73rem;
       color: var(--text-muted);
     }
 
-    /* Mobile & Tablet Specific Enhancements (Portrait & Landscape) */
-    body {
-      padding-left: max(clamp(14px, 4vw, 24px), env(safe-area-inset-left));
-      padding-right: max(clamp(14px, 4vw, 24px), env(safe-area-inset-right));
-    }
-
-    @media (max-width: 600px) {
+    @media (max-width: 640px) {
+      header.lobby-header {
+        align-items: flex-start;
+      }
+      .top-actions {
+        width: 100%;
+        justify-content: flex-end;
+      }
+      .online-popover {
+        position: fixed;
+        top: auto;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-width: none;
+      }
       .games-grid {
         grid-template-columns: minmax(0, 1fr);
       }
-      .brand {
-        width: 100%;
+      .emoji-grid {
+        grid-template-columns: repeat(8, minmax(0, 1fr));
       }
-      .status-badge {
-        align-self: flex-start;
-      }
-      .game-card {
-        padding: 16px;
-        gap: 14px;
+      .modal-card {
+        padding: 18px 16px;
       }
     }
 
-    @media (min-width: 601px) and (max-width: 1024px) {
+    @media (min-width: 641px) and (max-width: 1024px) {
       .games-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-
-    @media (max-height: 520px) and (orientation: landscape) {
-      body {
-        padding-top: max(10px, env(safe-area-inset-top));
-        padding-bottom: max(20px, env(safe-area-inset-bottom));
-      }
-      .container {
-        gap: 12px;
-      }
-      header {
-        padding-bottom: 8px;
-      }
-      .brand h1 {
-        font-size: 1.4rem;
-      }
-      .hero-lead {
-        font-size: 0.95rem;
-      }
-      .games-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-      }
-      .game-card {
-        padding: 14px;
-        gap: 10px;
-      }
-      .game-title {
-        font-size: 1.25rem;
-      }
-      .game-desc {
-        font-size: 0.82rem;
-        line-height: 1.35;
-      }
-      .card-art-preview {
-        padding: 6px 10px;
-        font-size: 0.75rem;
-      }
-      .btn-enter {
-        padding: 8px 14px;
-        min-height: 38px;
-        font-size: 0.88rem;
       }
     }
   </style>
@@ -317,173 +860,746 @@
 <body>
 
 <div class="container">
-  <header>
+  <header class="lobby-header">
     <div class="brand">
       <h1>Tabletop Lounge</h1>
-      <div class="subtitle">Multiplayer Parlor Games · Real-Time WebSockets</div>
+      <div class="subtitle">Universal Private Lobby · Everyone is Admin</div>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <button id="themeToggleBtn" onclick="toggleTheme()" style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;padding:5px 12px;background:var(--surface-elevated);border:1px solid var(--border-strong);border-radius:999px;color:var(--text);cursor:pointer;transition:all 0.14s ease;">🌙 Dark Mode</button>
-      <div class="status-badge">● 5 Games Online</div>
+
+    <div class="top-actions">
+      <!-- Theme Toggle -->
+      <button id="themeToggleBtn" class="icon-pill-btn" onclick="toggleTheme()" title="Toggle Light / Dark Mode">🌙</button>
+
+      <!-- 2. ONLINE PLAYERS LIST (Before Profile Page Button Logo) -->
+      <div class="online-wrap" id="onlineWrap">
+        <button class="online-btn" id="onlineBtn" onclick="toggleOnlinePopover(event)" title="View online friends & kick controls">
+          <span class="live-pulse-dot" id="onlineDot"></span>
+          <span class="avatar-stack" id="onlineAvatarStack"></span>
+          <span id="onlineCountLabel">1 Online</span>
+        </button>
+
+        <div class="online-popover" id="onlinePopover" onclick="event.stopPropagation()">
+          <div class="popover-header">
+            <span class="popover-title" id="popoverHeaderCount">ONLINE PLAYERS (1)</span>
+            <span class="admin-tag">ALL ADMIN · KICK</span>
+          </div>
+          <div class="online-list" id="onlineListContainer"></div>
+        </div>
+      </div>
+
+      <!-- 1. UNIVERSAL PROFILE BUTTON LOGO (Top Right) -->
+      <button class="profile-btn" id="profileOpenBtn" onclick="openProfileModal()" title="Edit your universal Name & Profile Picture">
+        <span id="headerProfileAvatar"></span>
+        <span class="profile-btn-name" id="headerProfileName">Player</span>
+        <span class="profile-btn-edit">✎</span>
+      </button>
     </div>
   </header>
 
+  <!-- KICKED / DISCONNECTED NOTICE BANNER -->
+  <div id="noticeArea" style="display:none;"></div>
+
   <div class="hero">
     <div class="hero-lead">
-      "Silent deduction, royal courtiers, Thai Slave, Flip 7, and Cockroach Poker — in your browser, zero install."
+      "One profile across every table — highlighted rooms show where friends are seated right now."
     </div>
   </div>
 
+  <!-- 3. GAMES GRID (Auto-highlights rooms where someone joined) -->
   <div class="games-grid">
     <!-- BLIND HEIST -->
-    <a href="/heist" class="game-card">
+    <a href="/heist" class="game-card" data-game-id="blind-heist" data-default-players="3–5 Players" data-default-cta="Enter Blind Heist Room →">
       <div>
         <div class="card-meta">
           <span class="game-pill">Co-op Poker</span>
-          <span class="players-tag"><span class="live-dot"></span>3–5 Players</span>
+          <span class="room-state-pill" data-role="state-pill">3–5 Players</span>
         </div>
         <h2 class="game-title">Blind Heist</h2>
         <p class="game-desc">
-          Work together without speaking. Steal and lock in rank chips from ★1 (weakest hand) to ★N (strongest hand) across Pre-Flop, Flop, Turn, and River. Can your crew pull off the perfect silent order?
+          Work together without speaking. Steal and lock in rank chips from ★1 (weakest hand) to ★N (strongest hand) across Pre-Flop, Flop, Turn, and River.
         </p>
       </div>
       <div>
-        <div class="card-art-wrap" style="margin-bottom: 14px;">
-          <div class="card-art-preview">
-            <span>🂡 ★1 (Weakest)</span>
-            <span style="color:var(--text-muted);">→</span>
-            <span>🂮 ★N (Strongest)</span>
+        <div class="live-roster-box" data-role="roster-box">
+          <div class="live-roster-label">
+            <span data-role="roster-status">WAITING IN LOBBY</span>
+            <span data-role="roster-count">0/5</span>
           </div>
+          <div class="live-roster-chips" data-role="roster-chips"></div>
         </div>
-        <div class="btn-enter">Enter Blind Heist Room →</div>
+        <div class="card-art-preview">
+          <span>🂡 ★1 (Weakest)</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span>🂮 ★N (Strongest)</span>
+        </div>
+        <div class="btn-enter" data-role="cta-btn">Enter Blind Heist Room →</div>
       </div>
     </a>
 
     <!-- LOVE LETTER -->
-    <a href="/love-letter" class="game-card">
+    <a href="/love-letter" class="game-card" data-game-id="love-letter" data-default-players="3–5 Players" data-default-cta="Enter Love Letter Room →">
       <div>
         <div class="card-meta">
           <span class="game-pill">Royal Court</span>
-          <span class="players-tag"><span class="live-dot"></span>3–5 Players</span>
+          <span class="room-state-pill" data-role="state-pill">3–5 Players</span>
         </div>
         <h2 class="game-title">Love Letter</h2>
         <p class="game-desc">
-          The 2019 Z-Man 21-card edition. Deliver your secret letter to the Princess while eliminating rival suitors. Featuring Princess, Countess, King, Chancellor, Prince, Handmaid, Baron, Priest, Guard, and the bonus-winning Spy. Includes Normal Mode & Expert Mode!
+          The 2019 Z-Man 21-card edition. Deliver your secret letter to the Princess while eliminating rival suitors. Includes Normal Mode & Card-Counting Expert Mode.
         </p>
       </div>
       <div>
-        <div class="card-art-wrap" style="margin-bottom: 14px;">
-          <div class="card-art-preview">
-            <span>👑 9–Princess</span>
-            <span style="color:var(--text-muted);">·</span>
-            <span>📜 6–Chancellor</span>
-            <span style="color:var(--text-muted);">·</span>
-            <span>🎭 0–Spy</span>
+        <div class="live-roster-box" data-role="roster-box">
+          <div class="live-roster-label">
+            <span data-role="roster-status">WAITING IN LOBBY</span>
+            <span data-role="roster-count">0/5</span>
           </div>
+          <div class="live-roster-chips" data-role="roster-chips"></div>
         </div>
-        <div class="btn-enter">Enter Love Letter Room →</div>
+        <div class="card-art-preview">
+          <span>👑 9–Princess</span>
+          <span style="color:var(--text-muted);">·</span>
+          <span>📜 6–Chancellor</span>
+          <span style="color:var(--text-muted);">·</span>
+          <span>🎭 0–Spy</span>
+        </div>
+        <div class="btn-enter" data-role="cta-btn">Enter Love Letter Room →</div>
       </div>
     </a>
 
     <!-- SLAVE CARD GAME -->
-    <a href="/slave" class="game-card">
+    <a href="/slave" class="game-card" data-game-id="slave-card-game" data-default-players="3–6 Players" data-default-cta="Enter Slave Room →">
       <div>
         <div class="card-meta">
-          <span class="game-pill" style="color:var(--accent);background:var(--accent-soft);">Thai Classic</span>
-          <span class="players-tag"><span class="live-dot"></span>3–6 Players</span>
+          <span class="game-pill">Thai Classic</span>
+          <span class="room-state-pill" data-role="state-pill">3–6 Players</span>
         </div>
         <h2 class="game-title">ไพ่สลาฟ (Slave)</h2>
         <p class="game-desc">
-          The legendary Thai card game! Shed all cards in hand to claim the crown. Features 3♣ opening, 2♠ as supreme card, ตองปาดเดี่ยว (Triple cuts Single), โฟร์ปาดคู่ (Quad cuts Pair), Tribute exchanges, and the dramatic ล้มเจ้า (King Overthrow)!
+          Shed all cards in hand to claim the crown! Features 3♣ opening, 2♠ supreme card, ตองปาดเดี่ยว, โฟร์ปาดคู่, Tribute exchanges, and ล้มเจ้า (King Overthrow).
         </p>
       </div>
       <div>
-        <div class="card-art-wrap" style="margin-bottom: 14px;">
-          <div class="card-art-preview">
-            <span>3♣ (Min)</span>
-            <span style="color:var(--text-muted);">→</span>
-            <span>2♠ (Supreme)</span>
-            <span style="color:var(--text-muted);">·</span>
-            <span>👑 King ↔ ⛓️ Slave</span>
+        <div class="live-roster-box" data-role="roster-box">
+          <div class="live-roster-label">
+            <span data-role="roster-status">WAITING IN LOBBY</span>
+            <span data-role="roster-count">0/6</span>
           </div>
+          <div class="live-roster-chips" data-role="roster-chips"></div>
         </div>
-        <div class="btn-enter">Enter Slave Room →</div>
+        <div class="card-art-preview">
+          <span>3♣ (Min)</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span>2♠ (Supreme)</span>
+          <span style="color:var(--text-muted);">·</span>
+          <span>👑 King ↔ ⛓️ Slave</span>
+        </div>
+        <div class="btn-enter" data-role="cta-btn">Enter Slave Room →</div>
       </div>
     </a>
 
     <!-- FLIP 7 -->
-    <a href="/flip-7" class="game-card">
+    <a href="/flip-7" class="game-card" data-game-id="flip-7" data-default-players="3–6 Players" data-default-cta="Enter Flip 7 Room →">
       <div>
         <div class="card-meta">
           <span class="game-pill">Press Your Luck</span>
-          <span class="players-tag"><span class="live-dot"></span>3–6 Players</span>
+          <span class="room-state-pill" data-role="state-pill">3–6 Players</span>
         </div>
         <h2 class="game-title">Flip 7</h2>
         <p class="game-desc">
-          The hit 94-card press-your-luck game! Hit to flip cards, stay to bank points, but beware of duplicate numbers that bust your hand. Race to collect 7 unique numbers for the +15 Flip 7 glory, or be the first to reach 200 points!
+          The hit 94-card press-your-luck game! Hit to flip cards, stay to bank points, dodge duplicate number busts, or hit 7 unique numbers for +15 Flip 7 glory!
         </p>
       </div>
       <div>
-        <div class="card-art-wrap" style="margin-bottom: 14px;">
-          <div class="card-art-preview">
-            <span>🎲 Hit or Stay</span>
-            <span style="color:var(--text-muted);">·</span>
-            <span>🛡 Second Chance</span>
-            <span style="color:var(--text-muted);">·</span>
-            <span>🎯 200 Pts Goal</span>
+        <div class="live-roster-box" data-role="roster-box">
+          <div class="live-roster-label">
+            <span data-role="roster-status">WAITING IN LOBBY</span>
+            <span data-role="roster-count">0/6</span>
           </div>
+          <div class="live-roster-chips" data-role="roster-chips"></div>
         </div>
-        <div class="btn-enter">Enter Flip 7 Room →</div>
+        <div class="card-art-preview">
+          <span>🎲 Hit or Stay</span>
+          <span style="color:var(--text-muted);">·</span>
+          <span>🛡 Second Chance</span>
+          <span style="color:var(--text-muted);">·</span>
+          <span>🎯 200 Pts Goal</span>
+        </div>
+        <div class="btn-enter" data-role="cta-btn">Enter Flip 7 Room →</div>
       </div>
     </a>
 
     <!-- COCKROACH POKER -->
-    <a href="/cockroach" class="game-card">
+    <a href="/cockroach" class="game-card" data-game-id="cockroach-poker" data-default-players="3–5 Players" data-default-cta="Enter Cockroach Room →">
       <div>
         <div class="card-meta">
           <span class="game-pill">Bluff & Deceit</span>
-          <span class="players-tag"><span class="live-dot"></span>3–5 Players</span>
+          <span class="room-state-pill" data-role="state-pill">3–5 Players</span>
         </div>
         <h2 class="game-title">Cockroach Poker</h2>
         <p class="game-desc">
-          Kakerlakenpoker: The legendary reverse set-collection bluffing game! Slide face-down cards to opponents with daring claims. Call their bluff, believe them, or secretly peek and pass forward. Only one player loses — everyone else wins!
+          Kakerlakenpoker: Slide face-down critters to friends with daring claims. Call their bluff, believe them, or secretly peek and pass forward!
         </p>
       </div>
       <div>
-        <div class="card-art-wrap" style="margin-bottom: 14px;">
-          <div class="card-art-preview">
-            <span>🪳 Cockroach</span>
-            <span style="color:var(--text-muted);">·</span>
-            <span>👑 Royal Edition</span>
-            <span style="color:var(--text-muted);">·</span>
-            <span>🚨 4-of-a-Kind Loss</span>
+        <div class="live-roster-box" data-role="roster-box">
+          <div class="live-roster-label">
+            <span data-role="roster-status">WAITING IN LOBBY</span>
+            <span data-role="roster-count">0/5</span>
           </div>
+          <div class="live-roster-chips" data-role="roster-chips"></div>
         </div>
-        <div class="btn-enter">Enter Cockroach Room →</div>
+        <div class="card-art-preview">
+          <span>🪳 Cockroach</span>
+          <span style="color:var(--text-muted);">·</span>
+          <span>👑 Royal Edition</span>
+          <span style="color:var(--text-muted);">·</span>
+          <span>🚨 4-of-a-Kind Loss</span>
+        </div>
+        <div class="btn-enter" data-role="cta-btn">Enter Cockroach Room →</div>
       </div>
     </a>
   </div>
 
   <footer>
-    <div>Crafted in Anthropic Editorial Style</div>
-    <div>Native WebSockets · Phone, Tablet & PC Ready</div>
+    <div>Crafted in Anthropic Editorial Style · Saved Locally</div>
+    <div>Universal Profile · Live Room Presence · Phone & PC Ready</div>
   </footer>
 </div>
 
+<!-- UNIVERSAL PROFILE MODAL -->
+<div class="modal-backdrop" id="profileModal" onclick="if(event.target === this) closeProfileModal()">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Universal Player Profile</div>
+        <div class="modal-sub">Synced across the Lounge & all 5 games via browser storage</div>
+      </div>
+      <button class="btn-secondary" style="padding:4px 10px;" onclick="closeProfileModal()">✕</button>
+    </div>
+
+    <div class="profile-preview-hero">
+      <div id="modalPreviewAvatar"></div>
+      <div style="flex:1;min-width:0;">
+        <label class="field-label" for="profileNameInput">Display Name</label>
+        <input type="text" id="profileNameInput" class="text-input" maxlength="20" placeholder="Enter your name..." oninput="onDraftNameInput(this.value)" />
+      </div>
+    </div>
+
+    <div>
+      <span class="field-label">Custom Profile Photo (Auto-Cropped 64×64)</span>
+      <div class="upload-row">
+        <label class="btn-secondary" style="cursor:pointer;">
+          <span>📷 Upload Image</span>
+          <input type="file" id="pfpFileInput" accept="image/*" style="display:none;" onchange="handlePfpFileUpload(event)" />
+        </label>
+        <button type="button" class="btn-secondary" id="resetToEmojiBtn" onclick="resetDraftToEmoji()" style="display:none;">
+          ↺ Use Emoji Instead
+        </button>
+      </div>
+    </div>
+
+    <div>
+      <span class="field-label">Or Pick a Parlor Avatar</span>
+      <div class="emoji-grid" id="emojiGrid"></div>
+    </div>
+
+    <div>
+      <span class="field-label">Avatar Ring & Background Tone</span>
+      <div class="color-row" id="colorSwatches"></div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:10px;border-top:1px solid var(--border);padding-top:14px;">
+      <button type="button" class="btn-secondary" onclick="closeProfileModal()">Cancel</button>
+      <button type="button" class="btn-primary" onclick="saveProfileModal()">Save Profile</button>
+    </div>
+  </div>
+</div>
+
 <script>
+  // =========================================================================
+  // 1. UNIVERSAL TOKEN & PROFILE STORAGE
+  // =========================================================================
+  const PRESET_EMOJIS = ['🦊', '🎩', '👑', '🃏', '🕵️', '🐉', '🦉', '🎭', '💎', '🪳', '🎲', '☕', '🐈', '⚔️', '🌙', '🔥'];
+  const PRESET_COLORS = ['#F3E5DC', '#E4EFE7', '#EAE4F2', '#F5ECD8', '#E2ECF2', '#F2E2E2', '#E8E6DF', '#2E2B27'];
+  const DEFAULT_NAMES = ['Fox', 'Ace', 'Rook', 'Vesper', 'Pip', 'Clover', 'Jester', 'Bramble'];
+
+  function getOrCreateUniversalToken() {
+    let tok = localStorage.getItem('tabletop_token');
+    if (!tok) {
+      tok =
+        localStorage.getItem('cockroach_token') ||
+        localStorage.getItem('flip7_player_token') ||
+        localStorage.getItem('slave_player_token') ||
+        localStorage.getItem('ll_suitor_token') ||
+        localStorage.getItem('bh_token');
+    }
+    if (!tok) {
+      tok = 'tt_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    }
+    localStorage.setItem('tabletop_token', tok);
+    return tok;
+  }
+
+  function loadLocalProfile() {
+    let parsed = null;
+    try {
+      const raw = localStorage.getItem('tabletop_profile');
+      if (raw) parsed = JSON.parse(raw);
+    } catch {}
+
+    if (parsed && parsed.name && parsed.pfp) {
+      return {
+        name: String(parsed.name).trim().slice(0, 20) || 'Guest',
+        pfp: parsed.pfp,
+        customized: Boolean(parsed.customized)
+      };
+    }
+
+    const legacyName =
+      localStorage.getItem('cockroach_name') ||
+      localStorage.getItem('flip7_player_name') ||
+      localStorage.getItem('slave_player_name') ||
+      localStorage.getItem('ll_suitor_name') ||
+      localStorage.getItem('bh_name') ||
+      '';
+
+    const randIdx = Math.floor(Math.random() * PRESET_EMOJIS.length);
+    const fallbackName = legacyName.trim()
+      ? legacyName.trim().slice(0, 20)
+      : (DEFAULT_NAMES[randIdx % DEFAULT_NAMES.length] + ' ' + Math.floor(10 + Math.random() * 89));
+
+    const initial = {
+      name: fallbackName,
+      pfp: {
+        kind: 'emoji',
+        value: PRESET_EMOJIS[randIdx],
+        bg: PRESET_COLORS[randIdx % PRESET_COLORS.length]
+      },
+      customized: Boolean(legacyName.trim())
+    };
+    persistLocalProfile(initial);
+    return initial;
+  }
+
+  function persistLocalProfile(prof) {
+    localStorage.setItem('tabletop_profile', JSON.stringify(prof));
+    // Mirror name & token to legacy keys so standalone pages stay in sync
+    const tok = getOrCreateUniversalToken();
+    localStorage.setItem('bh_token', tok);
+    localStorage.setItem('ll_suitor_token', tok);
+    localStorage.setItem('slave_player_token', tok);
+    localStorage.setItem('flip7_player_token', tok);
+    localStorage.setItem('cockroach_token', tok);
+
+    localStorage.setItem('bh_name', prof.name);
+    localStorage.setItem('ll_suitor_name', prof.name);
+    localStorage.setItem('slave_player_name', prof.name);
+    localStorage.setItem('flip7_player_name', prof.name);
+    localStorage.setItem('cockroach_name', prof.name);
+  }
+
+  const myToken = getOrCreateUniversalToken();
+  let myProfile = loadLocalProfile();
+  let draftProfile = null;
+  let hubState = { onlinePlayers: [], rooms: {} };
+  let ws = null;
+  let loungePausedByKick = false;
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderAvatarHtml(pfp, sizePx = 28) {
+    const safe = pfp && typeof pfp === 'object' ? pfp : { kind: 'emoji', value: '🎭', bg: '#F3E5DC' };
+    if (safe.kind === 'image' && typeof safe.value === 'string' && safe.value.startsWith('data:image/')) {
+      return `<span class="tt-avatar" style="width:${sizePx}px;height:${sizePx}px;"><img src="${escapeHtml(safe.value)}" alt="pfp" /></span>`;
+    }
+    const emoji = escapeHtml(safe.value || '🎭');
+    const bg = escapeHtml(safe.bg || '#F3E5DC');
+    const fontSize = Math.round(sizePx * 0.56);
+    return `<span class="tt-avatar" style="width:${sizePx}px;height:${sizePx}px;background:${bg};font-size:${fontSize}px;">${emoji}</span>`;
+  }
+
+  // =========================================================================
+  // 2. HEADER PROFILE & MODAL EDITOR
+  // =========================================================================
+  function renderHeaderProfile() {
+    document.getElementById('headerProfileAvatar').innerHTML = renderAvatarHtml(myProfile.pfp, 30);
+    document.getElementById('headerProfileName').textContent = myProfile.name;
+  }
+
+  function openProfileModal() {
+    draftProfile = {
+      name: myProfile.name,
+      pfp: { ...myProfile.pfp },
+      customized: true
+    };
+    document.getElementById('profileNameInput').value = draftProfile.name;
+    renderProfileModalControls();
+    document.getElementById('profileModal').classList.add('open');
+  }
+
+  function closeProfileModal() {
+    document.getElementById('profileModal').classList.remove('open');
+  }
+
+  function onDraftNameInput(val) {
+    if (!draftProfile) return;
+    draftProfile.name = val;
+  }
+
+  function selectDraftEmoji(emoji) {
+    if (!draftProfile) return;
+    draftProfile.pfp = {
+      kind: 'emoji',
+      value: emoji,
+      bg: draftProfile.pfp.bg || PRESET_COLORS[0]
+    };
+    renderProfileModalControls();
+  }
+
+  function selectDraftColor(color) {
+    if (!draftProfile) return;
+    draftProfile.pfp.bg = color;
+    if (draftProfile.pfp.kind !== 'image') {
+      draftProfile.pfp.kind = 'emoji';
+    }
+    renderProfileModalControls();
+  }
+
+  function resetDraftToEmoji() {
+    if (!draftProfile) return;
+    draftProfile.pfp = {
+      kind: 'emoji',
+      value: PRESET_EMOJIS[0],
+      bg: draftProfile.pfp.bg || PRESET_COLORS[0]
+    };
+    renderProfileModalControls();
+  }
+
+  function handlePfpFileUpload(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file || !draftProfile) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const SIZE = 64;
+        const canvas = document.createElement('canvas');
+        canvas.width = SIZE;
+        canvas.height = SIZE;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, SIZE, SIZE);
+
+        let dataUrl = canvas.toDataURL('image/webp', 0.8);
+        if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 40000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        }
+
+        draftProfile.pfp = {
+          kind: 'image',
+          value: dataUrl,
+          bg: draftProfile.pfp.bg || '#E8E6DF'
+        };
+        renderProfileModalControls();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+    event.target.value = '';
+  }
+
+  function renderProfileModalControls() {
+    if (!draftProfile) return;
+    document.getElementById('modalPreviewAvatar').innerHTML = renderAvatarHtml(draftProfile.pfp, 68);
+    document.getElementById('resetToEmojiBtn').style.display =
+      draftProfile.pfp.kind === 'image' ? 'inline-flex' : 'none';
+
+    document.getElementById('emojiGrid').innerHTML = PRESET_EMOJIS.map(em => {
+      const sel = draftProfile.pfp.kind === 'emoji' && draftProfile.pfp.value === em;
+      return `<button type="button" class="emoji-choice ${sel ? 'selected' : ''}" onclick="selectDraftEmoji('${em}')">${em}</button>`;
+    }).join('');
+
+    document.getElementById('colorSwatches').innerHTML = PRESET_COLORS.map(col => {
+      const sel = (draftProfile.pfp.bg || '').toUpperCase() === col.toUpperCase();
+      return `<button type="button" class="color-swatch ${sel ? 'selected' : ''}" style="background:${col};" onclick="selectDraftColor('${col}')" title="${col}"></button>`;
+    }).join('');
+  }
+
+  function saveProfileModal() {
+    if (!draftProfile) return;
+    const clean = String(draftProfile.name || '').trim().slice(0, 20) || myProfile.name || 'Player';
+    myProfile = {
+      name: clean,
+      pfp: { ...draftProfile.pfp },
+      customized: true
+    };
+    persistLocalProfile(myProfile);
+    renderHeaderProfile();
+    closeProfileModal();
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: 'UPDATE_PROFILE',
+        token: myToken,
+        name: myProfile.name,
+        pfp: myProfile.pfp
+      }));
+    }
+  }
+
+  // =========================================================================
+  // 3. ONLINE PLAYERS POPOVER & LIVE GAME CARD HIGHLIGHTING
+  // =========================================================================
+  function toggleOnlinePopover(e) {
+    e.stopPropagation();
+    const pop = document.getElementById('onlinePopover');
+    const btn = document.getElementById('onlineBtn');
+    const isOpen = pop.classList.toggle('open');
+    btn.classList.toggle('active', isOpen);
+  }
+
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('onlineWrap');
+    if (wrap && !wrap.contains(e.target)) {
+      document.getElementById('onlinePopover').classList.remove('open');
+      document.getElementById('onlineBtn').classList.remove('active');
+    }
+  });
+
+  function kickOnlinePlayer(targetToken, targetName) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({
+      type: 'KICK_PLAYER',
+      targetToken
+    }));
+  }
+
+  function renderHubPresence() {
+    const players = Array.isArray(hubState.onlinePlayers) && hubState.onlinePlayers.length > 0
+      ? hubState.onlinePlayers
+      : [{ token: myToken, name: myProfile.name, pfp: myProfile.pfp, inGame: false, location: 'In Lounge', locationPath: '/' }];
+
+    // Sort self first, then friends currently in a game, then lounge
+    const sorted = [...players].sort((a, b) => {
+      if (a.token === myToken) return -1;
+      if (b.token === myToken) return 1;
+      if (a.inGame !== b.inGame) return a.inGame ? -1 : 1;
+      return String(a.name).localeCompare(String(b.name));
+    });
+
+    document.getElementById('onlineCountLabel').textContent = `${sorted.length} Online`;
+    document.getElementById('popoverHeaderCount').textContent = `ONLINE PLAYERS (${sorted.length})`;
+
+    const stackSlice = sorted.slice(0, 4);
+    document.getElementById('onlineAvatarStack').innerHTML = stackSlice
+      .map(p => renderAvatarHtml(p.pfp, 24))
+      .join('');
+
+    document.getElementById('onlineListContainer').innerHTML = sorted.map(p => {
+      const isMe = p.token === myToken;
+      const locHtml = p.inGame
+        ? `<a href="${escapeHtml(p.locationPath)}" class="online-person-loc in-game">🔥 ${escapeHtml(p.location)} →</a>`
+        : `<span class="online-person-loc">● ${escapeHtml(p.location || 'In Lounge')}</span>`;
+
+      return `
+        <div class="online-row">
+          <div class="online-row-left">
+            ${renderAvatarHtml(p.pfp, 32)}
+            <div class="online-person-meta">
+              <div class="online-person-name">
+                <span>${escapeHtml(p.name)}</span>
+                ${isMe ? '<span class="you-chip">YOU</span>' : ''}
+              </div>
+              ${locHtml}
+            </div>
+          </div>
+          ${!isMe ? `<button type="button" class="kick-btn" onclick="kickOnlinePlayer('${escapeHtml(p.token)}', '${escapeHtml(p.name)}')">✕ Kick</button>` : ''}
+        </div>
+      `;
+    }).join('');
+
+    // Update all 5 Game Cards
+    const cards = document.querySelectorAll('.game-card[data-game-id]');
+    cards.forEach(card => {
+      const gameId = card.getAttribute('data-game-id');
+      const defaultPlayers = card.getAttribute('data-default-players');
+      const defaultCta = card.getAttribute('data-default-cta');
+      const room = hubState.rooms ? hubState.rooms[gameId] : null;
+      const seated = room && Array.isArray(room.players) ? room.players : [];
+
+      const statePill = card.querySelector('[data-role="state-pill"]');
+      const rosterStatus = card.querySelector('[data-role="roster-status"]');
+      const rosterCount = card.querySelector('[data-role="roster-count"]');
+      const rosterChips = card.querySelector('[data-role="roster-chips"]');
+      const ctaBtn = card.querySelector('[data-role="cta-btn"]');
+
+      if (seated.length > 0) {
+        card.classList.add('is-occupied');
+        const countStr = `${seated.length}/${room.maxPlayers}`;
+        if (room.inMatch) {
+          statePill.className = 'room-state-pill occupied-match';
+          statePill.textContent = `🔥 ${countStr} · IN MATCH`;
+        } else {
+          statePill.className = 'room-state-pill occupied-lobby';
+          statePill.textContent = `🟢 ${countStr} · IN LOBBY`;
+        }
+
+        rosterStatus.textContent = (room.statusLabel || 'ACTIVE ROOM').toUpperCase();
+        rosterCount.textContent = `${countStr} SEATED`;
+        rosterChips.innerHTML = seated.map(pl => `
+          <span class="roster-player-chip">
+            ${renderAvatarHtml(pl.pfp, 20)}
+            <span>${escapeHtml(pl.name)}</span>
+          </span>
+        `).join('');
+
+        const firstNames = seated.slice(0, 2).map(p => p.name).join(' & ');
+        const extra = seated.length > 2 ? ` +${seated.length - 2}` : '';
+        ctaBtn.textContent = room.inMatch
+          ? `Enter Match (${firstNames}${extra}) →`
+          : `Join ${firstNames}${extra} (${countStr}) →`;
+      } else {
+        card.classList.remove('is-occupied');
+        statePill.className = 'room-state-pill';
+        statePill.textContent = defaultPlayers;
+        rosterChips.innerHTML = '';
+        ctaBtn.textContent = defaultCta;
+      }
+    });
+  }
+
+  // =========================================================================
+  // 4. REAL-TIME LOBBY WEBSOCKET & NOTICES
+  // =========================================================================
+  function showNotice(html) {
+    const el = document.getElementById('noticeArea');
+    el.innerHTML = html;
+    el.style.display = html ? 'block' : 'none';
+  }
+
+  // Check if redirected from a game room after being kicked
+  const params = new URLSearchParams(location.search);
+  if (params.get('kicked') === '1') {
+    const by = params.get('by');
+    showNotice(`
+      <div class="notice-banner">
+        <span>Removed from the game table${by ? ' by <strong>' + escapeHtml(by) + '</strong>' : ''}. You are back in the Lounge.</span>
+        <button class="btn-secondary" style="padding:4px 10px;" onclick="showNotice('')">Dismiss</button>
+      </div>
+    `);
+    history.replaceState(null, '', '/');
+  }
+
+  function connectLobbyWs() {
+    if (loungePausedByKick) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}/lobby/ws`);
+
+    ws.onopen = () => {
+      document.getElementById('onlineDot').style.background = 'var(--sage)';
+      ws.send(JSON.stringify({
+        type: 'AUTH',
+        token: myToken,
+        name: myProfile.name,
+        pfp: myProfile.pfp
+      }));
+    };
+
+    ws.onmessage = (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'HUB_STATE') {
+        // Restore warm server profile if local wasn't explicitly customized
+        if (!myProfile.customized && msg.savedProfile && msg.savedProfile.name) {
+          myProfile = {
+            name: msg.savedProfile.name,
+            pfp: msg.savedProfile.pfp || myProfile.pfp,
+            customized: true
+          };
+          persistLocalProfile(myProfile);
+          renderHeaderProfile();
+        }
+        hubState = {
+          onlinePlayers: msg.onlinePlayers || [],
+          rooms: msg.rooms || {}
+        };
+        renderHubPresence();
+      } else if (msg.type === 'LOUNGE_KICKED') {
+        loungePausedByKick = true;
+        document.getElementById('onlineDot').style.background = 'var(--crimson)';
+        showNotice(`
+          <div class="notice-banner">
+            <span>Session disconnected by <strong>${escapeHtml(msg.by || 'Friend')}</strong> (AFK / Kick).</span>
+            <button class="btn-primary" style="padding:6px 14px;font-size:0.82rem;" onclick="reconnectFromKick()">Reconnect</button>
+          </div>
+        `);
+      }
+    };
+
+    ws.onclose = () => {
+      if (!loungePausedByKick) {
+        setTimeout(connectLobbyWs, 2000);
+      }
+    };
+  }
+
+  function reconnectFromKick() {
+    loungePausedByKick = false;
+    showNotice('');
+    connectLobbyWs();
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !loungePausedByKick) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) connectLobbyWs();
+      else {
+        ws.send(JSON.stringify({
+          type: 'AUTH',
+          token: myToken,
+          name: myProfile.name,
+          pfp: myProfile.pfp
+        }));
+      }
+    }
+  });
+
+  // =========================================================================
+  // 5. THEME TOGGLE
+  // =========================================================================
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('tabletop_theme', theme);
     const btn = document.getElementById('themeToggleBtn');
     if (btn) {
-      btn.textContent = theme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+      btn.textContent = theme === 'dark' ? '☀️ Light' : '🌙 Dark';
     }
   }
+
   function toggleTheme() {
     const current = document.documentElement.getAttribute('data-theme') || 'light';
     applyTheme(current === 'dark' ? 'light' : 'dark');
   }
+
   applyTheme(localStorage.getItem('tabletop_theme') || 'light');
+  renderHeaderProfile();
+  renderHubPresence();
+  connectLobbyWs();
 </script>
 </body>
 </html>

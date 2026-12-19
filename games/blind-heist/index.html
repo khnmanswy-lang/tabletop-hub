@@ -322,6 +322,24 @@
       overflow-y: auto;
     }
   }
+  .tt-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    flex-shrink: 0;
+    vertical-align: middle;
+    line-height: 1;
+    margin-right: 6px;
+  }
+  .tt-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 </style>
 </head>
 <body>
@@ -417,12 +435,39 @@
 
   const SUIT_MAP = { s: '♠', h: '♥', d: '♦', c: '♣' };
   const STAGE_NAMES = ['PRE', 'FLOP', 'TURN', 'RIVER'];
-  let token = localStorage.getItem('bh_token');
-  if (!token) {
-    token = 'p_' + Math.random().toString(36).substring(2, 10);
-    localStorage.setItem('bh_token', token);
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  let myName = localStorage.getItem('bh_name') || ('Agent ' + Math.floor(Math.random()*90+10));
+
+  function loadUniversalIdentity() {
+    let tok = localStorage.getItem('tabletop_token') || localStorage.getItem('bh_token');
+    if (!tok) tok = 'tt_' + Math.random().toString(36).substring(2, 10);
+    localStorage.setItem('tabletop_token', tok);
+    localStorage.setItem('bh_token', tok);
+
+    let prof = null;
+    try { prof = JSON.parse(localStorage.getItem('tabletop_profile') || 'null'); } catch {}
+    const name = (prof && prof.name ? String(prof.name).trim() : '') || localStorage.getItem('bh_name') || ('Agent ' + Math.floor(Math.random()*90+10));
+    const pfp = (prof && prof.pfp && typeof prof.pfp === 'object') ? prof.pfp : { kind: 'emoji', value: '🕵️', bg: '#F3E5DC' };
+    localStorage.setItem('bh_name', name);
+    if (!prof) localStorage.setItem('tabletop_profile', JSON.stringify({ name, pfp, customized: false }));
+    return { token: tok, name, pfp };
+  }
+
+  function renderAvatarHtml(pfp, sizePx = 22) {
+    const safe = pfp && typeof pfp === 'object' ? pfp : { kind: 'emoji', value: '🕵️', bg: '#F3E5DC' };
+    if (safe.kind === 'image' && typeof safe.value === 'string' && safe.value.startsWith('data:image/')) {
+      return '<span class="tt-avatar" style="width:' + sizePx + 'px;height:' + sizePx + 'px;"><img src="' + escapeHtml(safe.value) + '" alt="pfp" /></span>';
+    }
+    return '<span class="tt-avatar" style="width:' + sizePx + 'px;height:' + sizePx + 'px;background:' + escapeHtml(safe.bg || '#F3E5DC') + ';font-size:' + Math.round(sizePx * 0.56) + 'px;">' + escapeHtml(safe.value || '🕵️') + '</span>';
+  }
+
+  const identity = loadUniversalIdentity();
+  let token = identity.token;
+  let myName = identity.name;
+  let myPfp = identity.pfp;
+  let wasKicked = false;
   document.getElementById('nameInput').value = myName;
 
   let lastState = null;
@@ -454,12 +499,30 @@
 
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
+  function handleKicked(byName) {
+    wasKicked = true;
+    try { if (ws) ws.close(); } catch {}
+    if (location.pathname.startsWith('/heist')) {
+      location.href = '/?kicked=1' + (byName ? '&by=' + encodeURIComponent(byName) : '');
+    } else {
+      alert('You were removed from the table' + (byName ? ' by ' + byName : '') + '.');
+    }
+  }
   function connect() {
+    if (wasKicked) return;
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-    ws = new WebSocket(proto + '//' + location.host + '/heist/ws');
-    ws.onopen = () => send({ type: 'JOIN', token, name: myName });
-    ws.onmessage = (e) => render(JSON.parse(e.data));
-    ws.onclose = () => setTimeout(connect, 1500);
+    const wsPath = location.pathname.startsWith('/heist') ? '/heist/ws' : '';
+    ws = new WebSocket(proto + '//' + location.host + wsPath);
+    ws.onopen = () => send({ type: 'JOIN', token, name: myName, pfp: myPfp });
+    ws.onmessage = (e) => {
+      const data = JSON.parse(e.data);
+      if (data && data.type === 'KICKED') {
+        handleKicked(data.by);
+        return;
+      }
+      render(data);
+    };
+    ws.onclose = () => { if (!wasKicked) setTimeout(connect, 1500); };
   }
   connect();
 
@@ -484,10 +547,13 @@
   }
   requestWakeLock();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !wasKicked) {
       requestWakeLock();
+      const refreshed = loadUniversalIdentity();
+      myName = refreshed.name;
+      myPfp = refreshed.pfp;
       if (!ws || ws.readyState !== WebSocket.OPEN) connect();
-      else send({ type: 'JOIN', token, name: myName });
+      else send({ type: 'JOIN', token, name: myName, pfp: myPfp });
     }
   });
 
@@ -503,7 +569,8 @@
   function updateName(val) {
     myName = val.trim() || myName;
     localStorage.setItem('bh_name', myName);
-    send({ type: 'JOIN', token, name: myName });
+    localStorage.setItem('tabletop_profile', JSON.stringify({ name: myName, pfp: myPfp, customized: true }));
+    send({ type: 'JOIN', token, name: myName, pfp: myPfp });
   }
 
   function formatCard(c) {
@@ -600,7 +667,7 @@
 
       pHtml += '<div class="player-card ' + (p.isMe ? 'me' : '') + '">' +
         '<div class="player-header">' +
-          '<div><span class="player-name">' + cleanName(p.name) + '</span>' +
+          '<div style="display:flex;align-items:center;flex-wrap:wrap;">' + renderAvatarHtml(p.pfp, 22) + '<span class="player-name">' + escapeHtml(cleanName(p.name)) + '</span>' +
           (p.isMe ? ' <span class="badge" style="border-color:var(--accent);color:var(--accent);font-size:10px;padding:1px 5px;margin-left:4px;">YOU</span>' : '<button class="kick-btn" onclick="kickPlayer(\'' + p.token + '\')">✕ kick</button>') +
           '</div>' +
           '<span class="badge">' + (!p.connected ? 'OFFLINE' : (p.locked ? '✓ READY (★' + p.currentRank + ')' : (p.currentRank ? 'Holding ★' + p.currentRank : 'Thinking...'))) + '</span>' +
