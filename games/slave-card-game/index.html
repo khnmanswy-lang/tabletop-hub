@@ -665,6 +665,24 @@
         padding-top: 6px;
       }
     }
+    .tt-avatar {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      flex-shrink: 0;
+      vertical-align: middle;
+      line-height: 1;
+      margin-right: 5px;
+    }
+    .tt-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
   </style>
 </head>
 <body>
@@ -715,12 +733,32 @@
       SLAVE: 'role-slave'
     };
 
-    let sessionToken = localStorage.getItem('slave_player_token');
-    if (!sessionToken) {
-      sessionToken = 'p_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-      localStorage.setItem('slave_player_token', sessionToken);
+    function loadUniversalIdentity() {
+      let tok = localStorage.getItem('tabletop_token') || localStorage.getItem('slave_player_token');
+      if (!tok) tok = 'tt_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      localStorage.setItem('tabletop_token', tok);
+      localStorage.setItem('slave_player_token', tok);
+
+      let prof = null;
+      try { prof = JSON.parse(localStorage.getItem('tabletop_profile') || 'null'); } catch {}
+      const name = (prof && prof.name ? String(prof.name).trim() : '') || localStorage.getItem('slave_player_name') || '';
+      const pfp = (prof && prof.pfp && typeof prof.pfp === 'object') ? prof.pfp : { kind: 'emoji', value: '🃏', bg: '#F5ECD8' };
+      return { token: tok, name, pfp };
     }
-    let savedName = localStorage.getItem('slave_player_name') || '';
+
+    function renderAvatarHtml(pfp, sizePx = 22) {
+      const safe = pfp && typeof pfp === 'object' ? pfp : { kind: 'emoji', value: '🃏', bg: '#F5ECD8' };
+      if (safe.kind === 'image' && typeof safe.value === 'string' && safe.value.startsWith('data:image/')) {
+        return `<span class="tt-avatar" style="width:${sizePx}px;height:${sizePx}px;"><img src="${escapeHtml(safe.value)}" alt="pfp" /></span>`;
+      }
+      return `<span class="tt-avatar" style="width:${sizePx}px;height:${sizePx}px;background:${escapeHtml(safe.bg || '#F5ECD8')};font-size:${Math.round(sizePx * 0.56)}px;">${escapeHtml(safe.value || '🃏')}</span>`;
+    }
+
+    const initialIdentity = loadUniversalIdentity();
+    let sessionToken = initialIdentity.token;
+    let savedName = initialIdentity.name;
+    let savedPfp = initialIdentity.pfp;
+    let wasKicked = false;
 
     let ws = null;
     let gameState = null;
@@ -820,6 +858,7 @@
     }
 
     function connectWebSocket() {
+      if (wasKicked) return;
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       // If mounted on /slave in tabletop-hub, connect to /slave/ws, otherwise connect to root ws
       const wsPath = location.pathname.startsWith('/slave') ? '/slave/ws' : '';
@@ -829,13 +868,24 @@
         ws.send(JSON.stringify({
           type: 'AUTH',
           token: sessionToken,
-          name: savedName
+          name: savedName,
+          pfp: savedPfp
         }));
       };
 
       let prevTurn = null;
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
+        if (msg.type === 'KICKED') {
+          wasKicked = true;
+          try { ws.close(); } catch {}
+          if (location.pathname.startsWith('/slave')) {
+            location.href = '/?kicked=1' + (msg.by ? '&by=' + encodeURIComponent(msg.by) : '');
+          } else {
+            alert('คุณถูกเตะออกจากโต๊ะ' + (msg.by ? ' โดย ' + msg.by : ''));
+          }
+          return;
+        }
         if (msg.type === 'STATE') {
           gameState = msg.state;
           const me = gameState.players.find(p => p.id === gameState.youId);
@@ -851,7 +901,7 @@
         }
       };
 
-      ws.onclose = () => setTimeout(connectWebSocket, 1500);
+      ws.onclose = () => { if (!wasKicked) setTimeout(connectWebSocket, 1500); };
     }
 
     function sendAction(type, payload = {}) {
@@ -964,7 +1014,8 @@
               ${gameState.players.map(p => `
                 <div class="player-card ${p.id === gameState.youId ? 'me' : ''}">
                   <div class="player-header">
-                    <div>
+                    <div style="display:flex;align-items:center;flex-wrap:wrap;">
+                      ${renderAvatarHtml(p.pfp, 24)}
                       <span class="player-name">${escapeHtml(cleanName(p.name))}</span>
                       ${p.id === gameState.youId ? '<span class="badge stage-active" style="margin-left:4px;font-size:10px;padding:2px 6px;">YOU</span>' : `<button class="kick-btn" onclick="sendAction('KICK', { targetPlayerId: '${p.id}' })">✕ kick</button>`}
                     </div>
@@ -1067,7 +1118,8 @@
             return `
               <div class="player-card ${isTurn ? 'active-turn' : ''} ${p.hasPassed ? 'passed' : ''} ${p.finishRank ? 'finished' : ''} ${p.id === gameState.youId ? 'me' : ''}">
                 <div class="player-header">
-                  <div>
+                  <div style="display:flex;align-items:center;flex-wrap:wrap;">
+                    ${renderAvatarHtml(p.pfp, 22)}
                     <span class="player-name">${escapeHtml(cleanName(p.name))}</span>
                     ${p.id === gameState.youId ? '<span class="badge stage-active" style="font-size:10px;margin-left:4px;padding:2px 6px;">YOU</span>' : `<button class="kick-btn" onclick="sendAction('KICK', { targetPlayerId: '${p.id}' })">✕ kick</button>`}
                   </div>
@@ -1319,7 +1371,8 @@
       if (val) {
         savedName = val;
         localStorage.setItem('slave_player_name', val);
-        sendAction('SET_NAME', { name: val });
+        localStorage.setItem('tabletop_profile', JSON.stringify({ name: val, pfp: savedPfp, customized: true }));
+        sendAction('SET_PROFILE', { name: val, pfp: savedPfp });
       }
     };
 
@@ -1350,10 +1403,13 @@
     }
     requestWakeLock();
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !wasKicked) {
         requestWakeLock();
+        const refreshed = loadUniversalIdentity();
+        if (refreshed.name) savedName = refreshed.name;
+        savedPfp = refreshed.pfp;
         if (!ws || ws.readyState !== WebSocket.OPEN) connectWebSocket();
-        else ws.send(JSON.stringify({ type: 'AUTH', token: sessionToken, name: savedName }));
+        else ws.send(JSON.stringify({ type: 'AUTH', token: sessionToken, name: savedName, pfp: savedPfp }));
       }
     });
 

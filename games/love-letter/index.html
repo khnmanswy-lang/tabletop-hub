@@ -873,6 +873,24 @@
       background: var(--bg-surface);
     }
 
+    .tt-avatar {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      flex-shrink: 0;
+      vertical-align: middle;
+      line-height: 1;
+    }
+    .tt-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
     @media (hover: none) {
       .playing-card.playable:hover {
         transform: none;
@@ -1117,13 +1135,32 @@
       { value: 0, name: 'Spy', count: 2, short: 'Gain favor if no one else plays/discards a Spy.' }
     ];
 
-    let sessionToken = localStorage.getItem('ll_suitor_token');
-    if (!sessionToken) {
-      sessionToken = 'st_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-      localStorage.setItem('ll_suitor_token', sessionToken);
+    function loadUniversalIdentity() {
+      let tok = localStorage.getItem('tabletop_token') || localStorage.getItem('ll_suitor_token');
+      if (!tok) tok = 'tt_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      localStorage.setItem('tabletop_token', tok);
+      localStorage.setItem('ll_suitor_token', tok);
+
+      let prof = null;
+      try { prof = JSON.parse(localStorage.getItem('tabletop_profile') || 'null'); } catch {}
+      const name = (prof && prof.name ? String(prof.name).trim() : '') || localStorage.getItem('ll_suitor_name') || '';
+      const pfp = (prof && prof.pfp && typeof prof.pfp === 'object') ? prof.pfp : { kind: 'emoji', value: '👑', bg: '#EAE4F2' };
+      return { token: tok, name, pfp };
     }
 
-    let savedName = localStorage.getItem('ll_suitor_name') || '';
+    function renderAvatarHtml(pfp, sizePx = 22) {
+      const safe = pfp && typeof pfp === 'object' ? pfp : { kind: 'emoji', value: '👑', bg: '#EAE4F2' };
+      if (safe.kind === 'image' && typeof safe.value === 'string' && safe.value.startsWith('data:image/')) {
+        return `<span class="tt-avatar" style="width:${sizePx}px;height:${sizePx}px;"><img src="${escapeHtml(safe.value)}" alt="pfp" /></span>`;
+      }
+      return `<span class="tt-avatar" style="width:${sizePx}px;height:${sizePx}px;background:${escapeHtml(safe.bg || '#EAE4F2')};font-size:${Math.round(sizePx * 0.56)}px;">${escapeHtml(safe.value || '👑')}</span>`;
+    }
+
+    const initialIdentity = loadUniversalIdentity();
+    let sessionToken = initialIdentity.token;
+    let savedName = initialIdentity.name;
+    let savedPfp = initialIdentity.pfp;
+    let wasKicked = false;
     let ws = null;
     let gameState = null;
     let lastTurnPlayerId = null;
@@ -1225,6 +1262,7 @@
     }
 
     function connectWebSocket() {
+      if (wasKicked) return;
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const isHub = location.pathname.startsWith('/love-letter');
       const wsPath = isHub ? '/love-letter/ws' : '';
@@ -1234,12 +1272,23 @@
         ws.send(JSON.stringify({
           type: 'AUTH',
           token: sessionToken,
-          name: savedName
+          name: savedName,
+          pfp: savedPfp
         }));
       };
 
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
+        if (msg.type === 'KICKED') {
+          wasKicked = true;
+          try { ws.close(); } catch {}
+          if (location.pathname.startsWith('/love-letter')) {
+            location.href = '/?kicked=1' + (msg.by ? '&by=' + encodeURIComponent(msg.by) : '');
+          } else {
+            alert('Removed from the room' + (msg.by ? ' by ' + msg.by : '') + '.');
+          }
+          return;
+        }
         if (msg.type === 'STATE') {
           gameState = msg.state;
           const me = gameState.players.find(p => p.id === gameState.youId);
@@ -1273,7 +1322,7 @@
       };
 
       ws.onclose = () => {
-        setTimeout(connectWebSocket, 1500);
+        if (!wasKicked) setTimeout(connectWebSocket, 1500);
       };
     }
 
@@ -1351,6 +1400,7 @@
                   <div class="seat-header">
                     <div class="seat-name-row">
                       <span class="seat-number">SEAT ${p.seat}</span>
+                      ${renderAvatarHtml(p.pfp, 24)}
                       <span class="seat-name">${escapeHtml(cleanName(p.name))}</span>
                       ${p.id === gameState.youId ? '<span class="badge stage-active">YOU</span>' : `<button class="kick-btn" onclick="sendAction('KICK', { targetPlayerId: '${p.id}' })">✕ kick</button>`}
                     </div>
@@ -1584,6 +1634,7 @@
             <div class="seat-identity">
               <div class="seat-name-row">
                 <span class="seat-number">S${p.seat}</span>
+                ${renderAvatarHtml(p.pfp, 22)}
                 <span class="seat-name">${escapeHtml(cleanName(p.name))}</span>
                 ${p.id === gameState.youId ? '<span class="badge stage-active">YOU</span>' : `<button class="kick-btn" onclick="sendAction('KICK', { targetPlayerId: '${p.id}' })">✕ kick</button>`}
               </div>
@@ -1970,7 +2021,8 @@
       if (val) {
         savedName = val;
         localStorage.setItem('ll_suitor_name', val);
-        sendAction('SET_NAME', { name: val });
+        localStorage.setItem('tabletop_profile', JSON.stringify({ name: val, pfp: savedPfp, customized: true }));
+        sendAction('SET_PROFILE', { name: val, pfp: savedPfp });
       }
     };
 
@@ -2001,10 +2053,13 @@
     }
     requestWakeLock();
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !wasKicked) {
         requestWakeLock();
+        const refreshed = loadUniversalIdentity();
+        if (refreshed.name) savedName = refreshed.name;
+        savedPfp = refreshed.pfp;
         if (!ws || ws.readyState !== WebSocket.OPEN) connectWebSocket();
-        else ws.send(JSON.stringify({ type: 'AUTH', token: sessionToken, name: savedName }));
+        else ws.send(JSON.stringify({ type: 'AUTH', token: sessionToken, name: savedName, pfp: savedPfp }));
       }
     });
 
